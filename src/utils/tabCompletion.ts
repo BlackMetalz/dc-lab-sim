@@ -8,6 +8,8 @@
  * - File path completion (simulated)
  */
 
+import { peekCommandDefinitionRegistry } from "@/cli/CommandDefinitionRegistry";
+
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -20,7 +22,7 @@ export interface CompletionResult {
   /** Whether this is a partial completion (more than one option) */
   isPartial: boolean;
   /** Type of completion */
-  type: 'command' | 'subcommand' | 'flag' | 'path' | 'value';
+  type: "command" | "subcommand" | "flag" | "path" | "value";
 }
 
 export interface CompletionContext {
@@ -45,109 +47,265 @@ export interface CompletionContext {
  */
 export const AVAILABLE_COMMANDS: string[] = [
   // GPU Management
-  'nvidia-smi',
-  'dcgmi',
-  'nvsm',
-  'nvlink-audit',
-  'nv-fabricmanager',
+  "nvidia-smi",
+  "dcgmi",
+  "nvsm",
+  "nvlink-audit",
+  "nv-fabricmanager",
 
   // System
-  'ls', 'cat', 'grep', 'cd', 'pwd', 'clear', 'help', 'exit', 'hostname',
-  'hostnamectl', 'timedatectl', 'systemctl', 'journalctl', 'dmesg',
+  "ls",
+  "cat",
+  "grep",
+  "cd",
+  "pwd",
+  "clear",
+  "help",
+  "exit",
+  "hostname",
+  "hostnamectl",
+  "timedatectl",
+  "systemctl",
+  "journalctl",
+  "dmesg",
 
   // Networking
-  'ibstat', 'ibstatus', 'iblinkinfo', 'ibnetdiscover', 'ibportstate',
-  'perfquery', 'ibdiagnet', 'ibcheckerrors', 'ibporterrors',
-  'mlxconfig', 'mlxlink', 'mlxcables', 'mlxtrace', 'mlxfwmanager', 'mst',
+  "ibstat",
+  "ibstatus",
+  "iblinkinfo",
+  "ibnetdiscover",
+  "ibportstate",
+  "perfquery",
+  "ibdiagnet",
+  "ibcheckerrors",
+  "ibporterrors",
+  "mlxconfig",
+  "mlxlink",
+  "mlxcables",
+  "mlxtrace",
+  "mlxfwmanager",
+  "mst",
 
   // Slurm
-  'sinfo', 'squeue', 'scontrol', 'sbatch', 'srun', 'scancel', 'sacct',
+  "sinfo",
+  "squeue",
+  "scontrol",
+  "sbatch",
+  "srun",
+  "scancel",
+  "sacct",
 
   // Containers
-  'docker', 'nvidia-docker', 'singularity', 'enroot',
+  "docker",
+  "nvidia-docker",
+  "singularity",
+  "enroot",
 
   // BMC/IPMI
-  'ipmitool',
+  "ipmitool",
 
   // BCM
-  'bcm', 'cmsh',
+  "bcm",
+  "cmsh",
 
   // Storage
-  'mount', 'df', 'lsblk',
+  "mount",
+  "df",
+  "lsblk",
 
   // PCI
-  'lspci', 'setpci',
+  "lspci",
+  "setpci",
 
   // Benchmarks
-  'nccl-tests', 'hpl',
+  "nccl-tests",
+  "hpl",
 ];
 
 /**
  * Subcommands for each command
  */
 export const COMMAND_SUBCOMMANDS: Record<string, string[]> = {
-  'nvidia-smi': [
-    '-L', '-q', '-i', '-l', '-a', '-pm', '-mig', '-pl', '-lgc', '-rgc',
-    '--query-gpu', '--format', '-d', '-r', 'topo', 'nvlink', 'mig', 'pci',
-    'drain', 'reset', 'daemon', 'ecc', 'compute', 'accounting',
+  "nvidia-smi": [
+    "-L",
+    "-q",
+    "-i",
+    "-l",
+    "-a",
+    "-pm",
+    "-mig",
+    "-pl",
+    "-lgc",
+    "-rgc",
+    "--query-gpu",
+    "--format",
+    "-d",
+    "-r",
+    "topo",
+    "nvlink",
+    "mig",
+    "pci",
+    "drain",
+    "reset",
+    "daemon",
+    "ecc",
+    "compute",
+    "accounting",
   ],
-  'dcgmi': [
-    'discovery', 'diag', 'dmon', 'health', 'group', 'config', 'policy',
-    'stats', 'topo', 'profile', 'modules', 'introspect', 'nvlink', 'test',
+  dcgmi: [
+    "discovery",
+    "diag",
+    "dmon",
+    "health",
+    "group",
+    "config",
+    "policy",
+    "stats",
+    "topo",
+    "profile",
+    "modules",
+    "introspect",
+    "nvlink",
+    "test",
   ],
-  'ipmitool': [
-    'fru', 'sensor', 'sel', 'lan', 'chassis', 'power', 'user', 'mc', 'sdr',
-    'raw', 'sol', 'session', 'bmc', 'channel',
+  ipmitool: [
+    "fru",
+    "sensor",
+    "sel",
+    "lan",
+    "chassis",
+    "power",
+    "user",
+    "mc",
+    "sdr",
+    "raw",
+    "sol",
+    "session",
+    "bmc",
+    "channel",
   ],
-  'scontrol': [
-    'show', 'update', 'create', 'delete', 'hold', 'release', 'requeue',
-    'suspend', 'resume', 'wait', 'notify', 'completing', 'power',
+  scontrol: [
+    "show",
+    "update",
+    "create",
+    "delete",
+    "hold",
+    "release",
+    "requeue",
+    "suspend",
+    "resume",
+    "wait",
+    "notify",
+    "completing",
+    "power",
   ],
-  'docker': [
-    'run', 'ps', 'images', 'pull', 'push', 'build', 'exec', 'logs',
-    'stop', 'start', 'rm', 'rmi', 'inspect', 'network', 'volume',
+  docker: [
+    "run",
+    "ps",
+    "images",
+    "pull",
+    "push",
+    "build",
+    "exec",
+    "logs",
+    "stop",
+    "start",
+    "rm",
+    "rmi",
+    "inspect",
+    "network",
+    "volume",
   ],
-  'systemctl': [
-    'start', 'stop', 'restart', 'reload', 'status', 'enable', 'disable',
-    'is-active', 'is-enabled', 'list-units', 'list-unit-files', 'daemon-reload',
+  systemctl: [
+    "start",
+    "stop",
+    "restart",
+    "reload",
+    "status",
+    "enable",
+    "disable",
+    "is-active",
+    "is-enabled",
+    "list-units",
+    "list-unit-files",
+    "daemon-reload",
   ],
-  'mst': [
-    'start', 'stop', 'restart', 'status',
+  mst: ["start", "stop", "restart", "status"],
+  hostnamectl: [
+    "status",
+    "hostname",
+    "set-hostname",
+    "icon-name",
+    "chassis",
+    "deployment",
   ],
-  'hostnamectl': [
-    'status', 'hostname', 'set-hostname', 'icon-name', 'chassis', 'deployment',
+  timedatectl: [
+    "status",
+    "set-time",
+    "set-timezone",
+    "list-timezones",
+    "set-ntp",
+    "timesync-status",
+    "show-timesync",
   ],
-  'timedatectl': [
-    'status', 'set-time', 'set-timezone', 'list-timezones', 'set-ntp',
-    'timesync-status', 'show-timesync',
+  nvsm: ["show", "dump", "health", "inventory", "topo"],
+  bcm: ["status", "cluster", "node", "partition", "image", "network", "job"],
+  cmsh: [
+    "device",
+    "partition",
+    "category",
+    "group",
+    "network",
+    "softwareimage",
   ],
-  'nvsm': [
-    'show', 'dump', 'health', 'inventory', 'topo',
+  mlxconfig: ["-d", "-q", "query", "set", "reset"],
+  mlxlink: ["-d", "-m", "-p", "-c", "-e"],
+  "nvlink-audit": [
+    "--verbose",
+    "-v",
+    "-i",
+    "--check-all",
+    "--report",
+    "--help",
+    "--version",
   ],
-  'bcm': [
-    'status', 'cluster', 'node', 'partition', 'image', 'network', 'job',
+  mlxfwmanager: [
+    "--query",
+    "-q",
+    "--online-query",
+    "-u",
+    "--update",
+    "-d",
+    "-y",
+    "-h",
   ],
-  'cmsh': [
-    'device', 'partition', 'category', 'group', 'network', 'softwareimage',
+  "nv-fabricmanager": [
+    "status",
+    "query",
+    "start",
+    "stop",
+    "restart",
+    "config",
+    "diag",
+    "topo",
   ],
-  'mlxconfig': [
-    '-d', '-q', 'query', 'set', 'reset',
-  ],
-  'mlxlink': [
-    '-d', '-m', '-p', '-c', '-e',
-  ],
-  'nvlink-audit': [
-    '--verbose', '-v', '-i', '--check-all', '--report', '--help', '--version',
-  ],
-  'mlxfwmanager': [
-    '--query', '-q', '--online-query', '-u', '--update', '-d', '-y', '-h',
-  ],
-  'nv-fabricmanager': [
-    'status', 'query', 'start', 'stop', 'restart', 'config', 'diag', 'topo',
-  ],
-  'ibnetdiscover': [
-    '-l', '--list', '-g', '--grouping', '-s', '--switch', '-H', '--Hca_list',
-    '-S', '--Switch_list', '-p', '--ports', '-V', '--version', '-h', '--help',
+  ibnetdiscover: [
+    "-l",
+    "--list",
+    "-g",
+    "--grouping",
+    "-s",
+    "--switch",
+    "-H",
+    "--Hca_list",
+    "-S",
+    "--Switch_list",
+    "-p",
+    "--ports",
+    "-V",
+    "--version",
+    "-h",
+    "--help",
   ],
 };
 
@@ -155,45 +313,147 @@ export const COMMAND_SUBCOMMANDS: Record<string, string[]> = {
  * Common flags for commands
  */
 export const COMMON_FLAGS: Record<string, string[]> = {
-  'nvidia-smi': ['-L', '-q', '-i', '-l', '-a', '-d', '-pm', '-mig', '-pl', '--help', '--query-gpu', '--format'],
-  'dcgmi': ['-l', '-i', '-g', '-r', '-j', '-v', '--help'],
-  'ipmitool': ['-I', '-H', '-U', '-P', '-L', '-v', '-c'],
-  'sinfo': ['-N', '-l', '-p', '-a', '-n', '-o'],
-  'squeue': ['-l', '-u', '-p', '-j', '-o', '-t'],
-  'scontrol': ['show', 'update'],
-  'docker': ['--help', '-d', '-i', '-t', '--rm', '--gpus', '-v', '-e', '-p'],
-  'systemctl': ['--help', '-l', '--no-pager', '-a', '-t'],
-  'ibstat': ['-p', '-s', '-v'],
-  'mlxconfig': ['-d', '-q', '-y'],
-  'mlxlink': ['-d', '-p', '-m', '-c'],
-  'nv-fabricmanager': ['-h', '--help', '-v', '--version'],
-  'ibnetdiscover': ['-l', '-g', '-H', '-S', '-p', '-V', '-h'],
+  "nvidia-smi": [
+    "-L",
+    "-q",
+    "-i",
+    "-l",
+    "-a",
+    "-d",
+    "-pm",
+    "-mig",
+    "-pl",
+    "--help",
+    "--query-gpu",
+    "--format",
+  ],
+  dcgmi: ["-l", "-i", "-g", "-r", "-j", "-v", "--help"],
+  ipmitool: ["-I", "-H", "-U", "-P", "-L", "-v", "-c"],
+  sinfo: ["-N", "-l", "-p", "-a", "-n", "-o"],
+  squeue: ["-l", "-u", "-p", "-j", "-o", "-t"],
+  scontrol: ["show", "update"],
+  docker: ["--help", "-d", "-i", "-t", "--rm", "--gpus", "-v", "-e", "-p"],
+  systemctl: ["--help", "-l", "--no-pager", "-a", "-t"],
+  ibstat: ["-p", "-s", "-v"],
+  mlxconfig: ["-d", "-q", "-y"],
+  mlxlink: ["-d", "-p", "-m", "-c"],
+  "nv-fabricmanager": ["-h", "--help", "-v", "--version"],
+  ibnetdiscover: ["-l", "-g", "-H", "-S", "-p", "-V", "-h"],
+};
+
+/**
+ * Fallback flags for individual subcommands, keyed by command then subcommand.
+ *
+ * Completion after `<command> <subcommand> ` is drawn from the subcommand's
+ * JSON definition so it matches that subcommand's `--help`. This table covers
+ * the window before those definitions finish loading, and marks which
+ * subcommands take flags of their own.
+ */
+export const SUBCOMMAND_FLAGS: Record<string, Record<string, string[]>> = {
+  "nvidia-smi": {
+    nvlink: [
+      "-i",
+      "-l",
+      "-s",
+      "--status",
+      "-c",
+      "--capabilities",
+      "-p",
+      "--pcibusid",
+      "-R",
+      "--remotelinkinfo",
+      "-e",
+      "--errorcounters",
+      "-ec",
+      "--crcerrorcounters",
+      "-re",
+      "--reseterrorcounters",
+      "-gt",
+      "--getthroughput",
+      "-info",
+      "-sLowPwrThres",
+      "-gLowPwrInfo",
+      "-sBwMode",
+      "-gBwMode",
+      "-sLWidth",
+      "-gLWidth",
+      "-cBridge",
+      "-h",
+      "--help",
+    ],
+    topo: ["-m", "--matrix", "-h", "--help"],
+    mig: ["-i", "--id", "-lgip", "-lgi", "-cgi", "-dgi", "-C", "-h", "--help"],
+    dmon: ["-s", "-d", "-c", "-i", "-h", "--help"],
+    pmon: ["-s", "-d", "-c", "-i", "-h", "--help"],
+  },
 };
 
 /**
  * Service names for systemctl
  */
 export const SYSTEMCTL_SERVICES: string[] = [
-  'nvidia-fabricmanager', 'nvidia-persistenced', 'dcgm', 'nvsm',
-  'slurmd', 'slurmctld', 'slurmdbd', 'munge',
-  'docker', 'containerd',
-  'nfs-server', 'nfs-client.target', 'autofs',
-  'sshd', 'networking', 'systemd-networkd',
+  "nvidia-fabricmanager",
+  "nvidia-persistenced",
+  "dcgm",
+  "nvsm",
+  "slurmd",
+  "slurmctld",
+  "slurmdbd",
+  "munge",
+  "docker",
+  "containerd",
+  "nfs-server",
+  "nfs-client.target",
+  "autofs",
+  "sshd",
+  "networking",
+  "systemd-networkd",
 ];
 
 /**
  * Simulated file paths for completion
  */
 export const SIMULATED_PATHS: Record<string, string[]> = {
-  '/': ['root', 'home', 'etc', 'var', 'usr', 'tmp', 'opt', 'dev', 'proc', 'sys'],
-  '/root': ['.bashrc', '.profile', 'scripts', 'data', 'logs'],
-  '/etc': ['nvidia', 'slurm', 'docker', 'infiniband', 'hosts', 'fstab', 'passwd'],
-  '/etc/slurm': ['slurm.conf', 'gres.conf', 'cgroup.conf', 'topology.conf'],
-  '/etc/nvidia': ['nvswitch', 'fabricmanager'],
-  '/var/log': ['nvidia', 'slurm', 'messages', 'syslog', 'dmesg'],
-  '/opt': ['nvidia', 'mellanox', 'slurm'],
-  '/usr/local': ['cuda', 'bin', 'lib'],
-  '/dev': ['nvidia0', 'nvidia1', 'nvidia2', 'nvidia3', 'nvidia4', 'nvidia5', 'nvidia6', 'nvidia7', 'nvidiactl', 'nvidia-uvm', 'infiniband'],
+  "/": [
+    "root",
+    "home",
+    "etc",
+    "var",
+    "usr",
+    "tmp",
+    "opt",
+    "dev",
+    "proc",
+    "sys",
+  ],
+  "/root": [".bashrc", ".profile", "scripts", "data", "logs"],
+  "/etc": [
+    "nvidia",
+    "slurm",
+    "docker",
+    "infiniband",
+    "hosts",
+    "fstab",
+    "passwd",
+  ],
+  "/etc/slurm": ["slurm.conf", "gres.conf", "cgroup.conf", "topology.conf"],
+  "/etc/nvidia": ["nvswitch", "fabricmanager"],
+  "/var/log": ["nvidia", "slurm", "messages", "syslog", "dmesg"],
+  "/opt": ["nvidia", "mellanox", "slurm"],
+  "/usr/local": ["cuda", "bin", "lib"],
+  "/dev": [
+    "nvidia0",
+    "nvidia1",
+    "nvidia2",
+    "nvidia3",
+    "nvidia4",
+    "nvidia5",
+    "nvidia6",
+    "nvidia7",
+    "nvidiactl",
+    "nvidia-uvm",
+    "infiniband",
+  ],
 };
 
 // ============================================================================
@@ -203,7 +463,10 @@ export const SIMULATED_PATHS: Record<string, string[]> = {
 /**
  * Parse input line into completion context
  */
-export function parseCompletionContext(line: string, cursorPos?: number): CompletionContext {
+export function parseCompletionContext(
+  line: string,
+  cursorPos?: number,
+): CompletionContext {
   const position = cursorPos ?? line.length;
   const beforeCursor = line.substring(0, position);
 
@@ -212,9 +475,9 @@ export function parseCompletionContext(line: string, cursorPos?: number): Comple
 
   // Determine current word
   const lastChar = beforeCursor[beforeCursor.length - 1];
-  const isAtWordEnd = lastChar && lastChar !== ' ';
+  const isAtWordEnd = lastChar && lastChar !== " ";
 
-  let currentWord = '';
+  let currentWord = "";
   let wordIndex = words.length;
 
   if (isAtWordEnd && words.length > 0) {
@@ -235,14 +498,14 @@ export function parseCompletionContext(line: string, cursorPos?: number): Comple
  * Find longest common prefix of strings
  */
 export function findCommonPrefix(strings: string[]): string {
-  if (strings.length === 0) return '';
+  if (strings.length === 0) return "";
   if (strings.length === 1) return strings[0];
 
   let prefix = strings[0];
   for (let i = 1; i < strings.length; i++) {
     while (strings[i].indexOf(prefix) !== 0) {
       prefix = prefix.substring(0, prefix.length - 1);
-      if (prefix === '') return '';
+      if (prefix === "") return "";
     }
   }
   return prefix;
@@ -251,10 +514,15 @@ export function findCommonPrefix(strings: string[]): string {
 /**
  * Filter and sort completions by prefix
  */
-export function filterCompletions(candidates: string[], prefix: string): string[] {
+export function filterCompletions(
+  candidates: string[],
+  prefix: string,
+): string[] {
   const lowerPrefix = prefix.toLowerCase();
-  return candidates
-    .filter(c => c.toLowerCase().startsWith(lowerPrefix))
+  // Candidate lists overlap (a flag can appear in both the subcommand and the
+  // flag table for a command), so de-duplicate before display.
+  return Array.from(new Set(candidates))
+    .filter((c) => c.toLowerCase().startsWith(lowerPrefix))
     .sort((a, b) => a.localeCompare(b));
 }
 
@@ -273,17 +541,69 @@ export function completeCommand(prefix: string): CompletionResult {
     completions,
     commonPrefix,
     isPartial: completions.length > 1,
-    type: 'command',
+    type: "command",
   };
+}
+
+/**
+ * Flags documented for a subcommand in its JSON definition
+ *
+ * Mirrors `<command> <subcommand> --help`, and preserves single-dash long
+ * forms (`-gt`, `-gLowPwrInfo`) as the real tools spell them. Returns null
+ * until the definitions have loaded, or when the subcommand documents no
+ * options of its own.
+ */
+export function getDefinedSubcommandFlags(
+  command: string,
+  subcommand: string,
+): string[] | null {
+  const registry = peekCommandDefinitionRegistry();
+  if (!registry) return null;
+
+  const options = registry
+    .getDefinition(command)
+    ?.subcommands?.find((sub) => sub.name === subcommand)?.options;
+  if (!options || options.length === 0) return null;
+
+  const flags: string[] = [];
+  for (const opt of options) {
+    if (opt.short)
+      flags.push(opt.short.startsWith("-") ? opt.short : `-${opt.short}`);
+    if (opt.long)
+      flags.push(opt.long.startsWith("-") ? opt.long : `--${opt.long}`);
+  }
+
+  // Every subcommand answers to --help even when the definition omits it
+  return [...flags, "-h", "--help"];
+}
+
+/**
+ * Whether completion should offer subcommand-specific flags
+ */
+function hasSubcommandFlags(command: string, subcommand: string): boolean {
+  return (
+    SUBCOMMAND_FLAGS[command]?.[subcommand] !== undefined ||
+    getDefinedSubcommandFlags(command, subcommand) !== null
+  );
 }
 
 /**
  * Complete subcommands and flags for a given command
  */
-export function completeSubcommand(command: string, prefix: string): CompletionResult {
+export function completeSubcommand(
+  command: string,
+  prefix: string,
+  subcommand?: string,
+): CompletionResult {
+  // When a known subcommand is already on the line, complete its own flags
+  const subcommandFlags = subcommand
+    ? (getDefinedSubcommandFlags(command, subcommand) ??
+      SUBCOMMAND_FLAGS[command]?.[subcommand])
+    : undefined;
+
   const subcommands = COMMAND_SUBCOMMANDS[command] || [];
   const flags = COMMON_FLAGS[command] || [];
-  const candidates = [...subcommands, ...flags];
+  const candidates = subcommandFlags ?? [...subcommands, ...flags];
 
   const completions = filterCompletions(candidates, prefix);
   const commonPrefix = findCommonPrefix(completions);
@@ -292,7 +612,7 @@ export function completeSubcommand(command: string, prefix: string): CompletionR
     completions,
     commonPrefix,
     isPartial: completions.length > 1,
-    type: prefix.startsWith('-') ? 'flag' : 'subcommand',
+    type: prefix.startsWith("-") ? "flag" : "subcommand",
   };
 }
 
@@ -301,16 +621,16 @@ export function completeSubcommand(command: string, prefix: string): CompletionR
  */
 export function completePath(prefix: string): CompletionResult {
   // Determine directory and partial filename
-  const lastSlash = prefix.lastIndexOf('/');
-  const dir = lastSlash >= 0 ? prefix.substring(0, lastSlash) || '/' : '/root';
+  const lastSlash = prefix.lastIndexOf("/");
+  const dir = lastSlash >= 0 ? prefix.substring(0, lastSlash) || "/" : "/root";
   const partial = lastSlash >= 0 ? prefix.substring(lastSlash + 1) : prefix;
 
   const entries = SIMULATED_PATHS[dir] || [];
   const matches = filterCompletions(entries, partial);
 
   // Build full paths
-  const completions = matches.map(entry => {
-    const fullPath = dir === '/' ? `/${entry}` : `${dir}/${entry}`;
+  const completions = matches.map((entry) => {
+    const fullPath = dir === "/" ? `/${entry}` : `${dir}/${entry}`;
     return fullPath;
   });
 
@@ -320,7 +640,7 @@ export function completePath(prefix: string): CompletionResult {
     completions,
     commonPrefix,
     isPartial: completions.length > 1,
-    type: 'path',
+    type: "path",
   };
 }
 
@@ -335,7 +655,7 @@ export function completeSystemctlService(prefix: string): CompletionResult {
     completions,
     commonPrefix,
     isPartial: completions.length > 1,
-    type: 'value',
+    type: "value",
   };
 }
 
@@ -343,16 +663,19 @@ export function completeSystemctlService(prefix: string): CompletionResult {
  * Main completion function
  * Analyzes context and returns appropriate completions
  */
-export function getCompletions(line: string, cursorPos?: number): CompletionResult {
+export function getCompletions(
+  line: string,
+  cursorPos?: number,
+): CompletionResult {
   const context = parseCompletionContext(line, cursorPos);
 
   // No input - show all commands
-  if (context.line.trim() === '') {
+  if (context.line.trim() === "") {
     return {
       completions: AVAILABLE_COMMANDS.slice(0, 10), // Limit for display
-      commonPrefix: '',
+      commonPrefix: "",
       isPartial: true,
-      type: 'command',
+      type: "command",
     };
   }
 
@@ -365,16 +688,29 @@ export function getCompletions(line: string, cursorPos?: number): CompletionResu
   const command = context.previousWords[0];
 
   // Special handling for systemctl with service names
-  if (command === 'systemctl' && context.wordIndex >= 2) {
+  if (command === "systemctl" && context.wordIndex >= 2) {
     const action = context.previousWords[1];
-    if (['start', 'stop', 'restart', 'status', 'enable', 'disable'].includes(action)) {
+    if (
+      ["start", "stop", "restart", "status", "enable", "disable"].includes(
+        action,
+      )
+    ) {
       return completeSystemctlService(context.currentWord);
     }
   }
 
   // Check if completing a path (starts with / or ./)
-  if (context.currentWord.startsWith('/') || context.currentWord.startsWith('./')) {
+  if (
+    context.currentWord.startsWith("/") ||
+    context.currentWord.startsWith("./")
+  ) {
     return completePath(context.currentWord);
+  }
+
+  // Complete flags of a subcommand already on the line (e.g. `nvidia-smi nvlink --`)
+  const subcommand = context.previousWords[1];
+  if (subcommand && hasSubcommandFlags(command, subcommand)) {
+    return completeSubcommand(command, context.currentWord, subcommand);
   }
 
   // Complete subcommands/flags for known command
@@ -385,20 +721,23 @@ export function getCompletions(line: string, cursorPos?: number): CompletionResu
   // Default: no completions
   return {
     completions: [],
-    commonPrefix: '',
+    commonPrefix: "",
     isPartial: false,
-    type: 'command',
+    type: "command",
   };
 }
 
 /**
  * Format completions for terminal display
  */
-export function formatCompletionsForDisplay(completions: string[], maxWidth: number = 80): string {
-  if (completions.length === 0) return '';
+export function formatCompletionsForDisplay(
+  completions: string[],
+  maxWidth: number = 80,
+): string {
+  if (completions.length === 0) return "";
 
   // Calculate column width
-  const maxLen = Math.max(...completions.map(c => c.length));
+  const maxLen = Math.max(...completions.map((c) => c.length));
   const colWidth = maxLen + 2;
   const numCols = Math.max(1, Math.floor(maxWidth / colWidth));
 
@@ -407,12 +746,12 @@ export function formatCompletionsForDisplay(completions: string[], maxWidth: num
   for (let i = 0; i < completions.length; i += numCols) {
     const row = completions
       .slice(i, i + numCols)
-      .map(c => c.padEnd(colWidth))
-      .join('');
+      .map((c) => c.padEnd(colWidth))
+      .join("");
     rows.push(row);
   }
 
-  return rows.join('\r\n');
+  return rows.join("\r\n");
 }
 
 /**
@@ -421,9 +760,12 @@ export function formatCompletionsForDisplay(completions: string[], maxWidth: num
 export function applyCompletion(
   line: string,
   completion: string,
-  context: CompletionContext
+  context: CompletionContext,
 ): string {
-  const beforeWord = line.substring(0, line.length - context.currentWord.length);
+  const beforeWord = line.substring(
+    0,
+    line.length - context.currentWord.length,
+  );
   return beforeWord + completion;
 }
 
@@ -431,17 +773,21 @@ export function applyCompletion(
  * Get completion suffix (e.g., space after complete word)
  */
 export function getCompletionSuffix(result: CompletionResult): string {
-  if (result.isPartial) return '';
+  if (result.isPartial) return "";
 
   // Add space after complete command or subcommand
-  if (result.type === 'command' || result.type === 'subcommand' || result.type === 'value') {
-    return ' ';
+  if (
+    result.type === "command" ||
+    result.type === "subcommand" ||
+    result.type === "value"
+  ) {
+    return " ";
   }
 
   // Paths might need trailing slash for directories
-  if (result.type === 'path') {
-    return ' ';
+  if (result.type === "path") {
+    return " ";
   }
 
-  return '';
+  return "";
 }

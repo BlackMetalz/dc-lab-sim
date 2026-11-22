@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import {
   ANSI,
   formatCommandHelp,
+  formatSubcommandHelp,
   formatErrorMessage,
   formatExitCode,
   formatFlagHelp,
@@ -201,6 +202,78 @@ describe("formatCommandHelp with error messages", () => {
     expect(output).toContain("Connection refused");
     expect(output).toContain("Cannot connect to server");
     expect(output).toContain("Fix:");
+  });
+});
+
+describe("formatSubcommandHelp", () => {
+  const nvlink = {
+    name: "nvlink",
+    description: "Display and manage NVLink status",
+    synopsis: "nvidia-smi nvlink [options]",
+    options: [
+      { short: "-s", long: "--status", description: "Query NVLink status" },
+      {
+        short: "-e",
+        long: "--errorcounters",
+        description: "Display NVLink error counters",
+      },
+      { long: "-gLowPwrInfo", description: "Query low power information" },
+    ],
+  };
+
+  it("should document the subcommand's own options", () => {
+    const output = formatSubcommandHelp("nvidia-smi", nvlink);
+
+    expect(output).toContain("nvidia-smi nvlink");
+    expect(output).toContain("Display and manage NVLink status");
+    expect(output).toContain("Options:");
+    expect(output).toContain("-s, --status");
+    expect(output).toContain("-e, --errorcounters");
+  });
+
+  it("should preserve single-dash long forms", () => {
+    const output = formatSubcommandHelp("nvidia-smi", nvlink);
+
+    expect(output).toContain("-gLowPwrInfo");
+    expect(output).not.toContain("---gLowPwrInfo");
+    expect(output).not.toContain("--gLowPwrInfo");
+  });
+
+  it("should fall back to a generated synopsis", () => {
+    const output = formatSubcommandHelp("nvidia-smi", {
+      name: "topo",
+      description: "Display topology",
+    });
+
+    expect(output).toContain("nvidia-smi topo [options]");
+  });
+
+  it("should only include examples for this subcommand", () => {
+    const output = formatSubcommandHelp("nvidia-smi", nvlink, false, [
+      { command: "nvidia-smi nvlink -s", description: "Query NVLink status" },
+      { command: "nvidia-smi topo -m", description: "Show topology matrix" },
+    ]);
+
+    expect(output).toContain("nvidia-smi nvlink -s");
+    expect(output).not.toContain("nvidia-smi topo -m");
+  });
+
+  it("should truncate long option lists unless verbose", () => {
+    const sub = {
+      name: "many",
+      description: "Many options",
+      options: Array.from({ length: 15 }, (_, i) => ({
+        long: `--opt${i}`,
+        description: "An option",
+      })),
+    };
+
+    expect(formatSubcommandHelp("test-cmd", sub)).toContain(
+      "... and 3 more options",
+    );
+    expect(formatSubcommandHelp("test-cmd", sub, true)).not.toContain(
+      "more options",
+    );
   });
 });
 

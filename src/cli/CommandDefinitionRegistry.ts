@@ -387,6 +387,15 @@ export class CommandDefinitionRegistry {
 let registryInstance: CommandDefinitionRegistry | null = null;
 let registryPromise: Promise<CommandDefinitionRegistry> | null = null;
 
+/**
+ * Synchronous view of the registry for callers that cannot await it, such as
+ * tab completion on a keystroke. Returns null until the definitions have
+ * finished loading, so callers need a fallback.
+ */
+export function peekCommandDefinitionRegistry(): CommandDefinitionRegistry | null {
+  return registryInstance?.isInitialized ? registryInstance : null;
+}
+
 export async function getCommandDefinitionRegistry(): Promise<CommandDefinitionRegistry> {
   if (registryInstance?.isInitialized) {
     return registryInstance;

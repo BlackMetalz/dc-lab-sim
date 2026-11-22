@@ -13,6 +13,26 @@ import {
   getThermalThresholds,
 } from "@/simulators/nvidiaSmiFormatters";
 import { applyRemediation } from "@/utils/remediationEngine";
+import {
+  NVLINK_BW_MODES,
+  defaultNvlinkSettings,
+  formatNvlinkBridgeCheck,
+  formatNvlinkBwMode,
+  formatNvlinkCapabilities,
+  formatNvlinkCrcErrorCounters,
+  formatNvlinkErrorCounters,
+  formatNvlinkInfo,
+  formatNvlinkLinkWidth,
+  formatNvlinkLowPowerInfo,
+  formatNvlinkPciBusId,
+  formatNvlinkRemoteLinkInfo,
+  formatNvlinkStatus,
+  formatNvlinkThroughput,
+  lanesPerLink,
+  type NvlinkBwMode,
+  type NvlinkSelection,
+  type NvlinkSettings,
+} from "@/simulators/nvidiaSmiNvlink";
 
 function getArchitecture(systemType?: string): string {
   if (!systemType) return "Ampere";
@@ -21,6 +41,15 @@ function getArchitecture(systemType?: string): string {
 }
 
 export class NvidiaSmiSimulator extends BaseSimulator {
+  /**
+   * NVLink tunables per `${nodeId}:${gpuId}`.
+   *
+   * These are link-layer settings rather than cluster state, so they live for
+   * the lifetime of the simulator (a terminal session) instead of in the
+   * simulation store.
+   */
+  private nvlinkSettings = new Map<string, NvlinkSettings>();
+
   constructor() {
     super();
     this.registerCommands();
@@ -83,17 +112,71 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       description: "Display NVLink status",
       usage: "nvidia-smi nvlink [OPTIONS]",
       flags: [
+        { short: "i", description: "Select GPU by index", takesValue: true },
+        { short: "l", description: "Select NVLink by id", takesValue: true },
         { long: "status", short: "s", description: "Display NVLink status" },
         {
-          long: "error-counters",
+          long: "capabilities",
+          short: "c",
+          description: "Display NVLink capabilities",
+        },
+        {
+          long: "pcibusid",
+          short: "p",
+          description: "Display remote device PCI bus id",
+        },
+        {
+          long: "remotelinkinfo",
+          short: "R",
+          description: "Display remote device and link",
+        },
+        {
+          long: "errorcounters",
           short: "e",
           description: "Display NVLink error counters",
         },
+        {
+          long: "crcerrorcounters",
+          short: "ec",
+          description: "Display per-lane CRC errors",
+        },
+        {
+          long: "reseterrorcounters",
+          short: "re",
+          description: "Reset NVLink error counters",
+        },
+        {
+          long: "getthroughput",
+          short: "gt",
+          description: "Display throughput counters (d=payload, r=raw)",
+          takesValue: true,
+        },
+        { long: "-info", description: "Display NVLink device information" },
+        {
+          long: "-sLowPwrThres",
+          description: "Set low power threshold",
+          takesValue: true,
+        },
+        { long: "-gLowPwrInfo", description: "Query low power information" },
+        {
+          long: "-sBwMode",
+          description: "Set bandwidth mode (FULL, OFF, MIN, HALF, 3QUARTER)",
+          takesValue: true,
+        },
+        { long: "-gBwMode", description: "Query bandwidth mode" },
+        {
+          long: "-sLWidth",
+          description: "Set active link width",
+          takesValue: true,
+        },
+        { long: "-gLWidth", description: "Query active link width" },
+        { long: "-cBridge", description: "Check NVLink bridge presence" },
       ],
       examples: [
         "nvidia-smi nvlink --status",
-        "nvidia-smi nvlink -s",
+        "nvidia-smi nvlink -s -i 0",
         "nvidia-smi nvlink -e",
+        "nvidia-smi nvlink -gt d",
       ],
     });
 
@@ -1103,6 +1186,10 @@ export class NvidiaSmiSimulator extends BaseSimulator {
 
   /**
    * Handle nvlink subcommand
+   *
+   * Covers the query and tuning modes documented by
+   * `nvidia-smi nvlink --help`, over all GPUs by default and narrowed by
+   * `-i <gpu>` / `-l <link>`.
    */
   private handleNvlink(
     parsed: ParsedCommand,
@@ -1117,27 +1204,284 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       return this.createError("Error: Unable to determine current node");
     }
 
-    if (this.hasAnyFlag(parsed, ["status", "s"])) {
-      let output = `GPU 0: ${node.gpus[0].name}\n`;
-      node.gpus[0].nvlinks.forEach((link) => {
-        output += `\tLink ${link.linkId}: ${link.status} (${link.speed} GB/s)\n`;
-      });
-      return this.createSuccess(output);
+    const selection = this.resolveNvlinkSelection(parsed, node);
+    if ("error" in selection) {
+      return selection.error;
     }
 
-    // Error counters (-e flag)
-    if (this.hasAnyFlag(parsed, ["e"])) {
-      let output = `GPU 0: ${node.gpus[0].name}\n`;
-      output += `NVLink Error Counters:\n`;
-      node.gpus[0].nvlinks.forEach((link) => {
-        output += `  Link ${link.linkId}: CRC Errors: ${link.txErrors + link.rxErrors}, Replay Errors: ${link.replayErrors}\n`;
-      });
-      return this.createSuccess(output);
+    const settings = (gpu: GPU): NvlinkSettings =>
+      this.getNvlinkSettings(node, gpu);
+
+    // Queries
+    if (this.hasAnyFlag(parsed, ["info"])) {
+      return this.createSuccess(formatNvlinkInfo(selection));
+    }
+
+    if (this.hasAnyFlag(parsed, ["s", "status"])) {
+      return this.createSuccess(formatNvlinkStatus(selection));
+    }
+
+    if (this.hasAnyFlag(parsed, ["c", "capabilities"])) {
+      return this.createSuccess(formatNvlinkCapabilities(selection));
+    }
+
+    if (this.hasAnyFlag(parsed, ["p", "pcibusid"])) {
+      return this.createSuccess(formatNvlinkPciBusId(selection));
+    }
+
+    if (this.hasAnyFlag(parsed, ["R", "remotelinkinfo"])) {
+      return this.createSuccess(formatNvlinkRemoteLinkInfo(selection));
+    }
+
+    if (this.hasAnyFlag(parsed, ["ec", "crcerrorcounters"])) {
+      return this.createSuccess(formatNvlinkCrcErrorCounters(selection));
+    }
+
+    // Error counters. Accept the long forms advertised by `nvidia-smi nvlink
+    // --help` (--errorcounters) and by this simulator's own command metadata
+    // (--error-counters) alongside the short -e; the parser does not
+    // normalize short -> long.
+    if (this.hasAnyFlag(parsed, ["e", "errorcounters", "error-counters"])) {
+      return this.createSuccess(formatNvlinkErrorCounters(selection));
+    }
+
+    if (this.hasAnyFlag(parsed, ["re", "reseterrorcounters"])) {
+      return this.resetNvlinkErrorCounters(selection, node, context);
+    }
+
+    if (this.hasAnyFlag(parsed, ["gt", "getthroughput"])) {
+      const counterType = this.getFlagString(parsed, ["gt", "getthroughput"]);
+      if (counterType !== "d" && counterType !== "r") {
+        return this.createError(
+          "nvidia-smi nvlink: -gt requires a counter type: d (payload data) or r (raw)\n" +
+            "Usage: nvidia-smi nvlink -gt d",
+        );
+      }
+      return this.createSuccess(
+        formatNvlinkThroughput(selection, counterType === "r"),
+      );
+    }
+
+    if (this.hasAnyFlag(parsed, ["gLowPwrInfo"])) {
+      return this.createSuccess(formatNvlinkLowPowerInfo(selection, settings));
+    }
+
+    if (this.hasAnyFlag(parsed, ["gBwMode"])) {
+      return this.createSuccess(formatNvlinkBwMode(selection, settings));
+    }
+
+    if (this.hasAnyFlag(parsed, ["gLWidth"])) {
+      return this.createSuccess(formatNvlinkLinkWidth(selection, settings));
+    }
+
+    if (this.hasAnyFlag(parsed, ["cBridge"])) {
+      return this.createSuccess(formatNvlinkBridgeCheck(selection));
+    }
+
+    // Tunables
+    if (this.hasAnyFlag(parsed, ["sBwMode"])) {
+      return this.setNvlinkBwMode(parsed, selection, node);
+    }
+
+    if (this.hasAnyFlag(parsed, ["sLowPwrThres"])) {
+      return this.setNvlinkLowPowerThreshold(parsed, selection, node);
+    }
+
+    if (this.hasAnyFlag(parsed, ["sLWidth"])) {
+      return this.setNvlinkLinkWidth(parsed, selection, node);
     }
 
     return this.createError(
       "nvidia-smi nvlink: Missing required option: --status\nTry 'nvidia-smi nvlink --help' for more information.",
     );
+  }
+
+  /**
+   * Resolve the GPUs and link a nvlink query applies to (-i / -l)
+   */
+  private resolveNvlinkSelection(
+    parsed: ParsedCommand,
+    node: DGXNode,
+  ): NvlinkSelection | { error: CommandResult } {
+    // A GPU that has fallen off the bus reports no links at all
+    let gpus = node.gpus.filter((gpu) => !this.hasGPUFallenOffBus(gpu));
+
+    const gpuIdStr = this.getFlagString(parsed, ["i", "id"]);
+    if (gpuIdStr) {
+      const validationError = this.validateGpuIndexString(gpuIdStr, node);
+      if (validationError) {
+        return { error: validationError };
+      }
+      const gpuId = parseInt(gpuIdStr);
+      gpus = gpus.filter((gpu) => gpu.id === gpuId);
+      if (gpus.length === 0) {
+        return {
+          error: this.createError(
+            `Unable to query GPU ${gpuId}: GPU has fallen off the bus (XID 79).`,
+          ),
+        };
+      }
+    }
+
+    const selection: NvlinkSelection = { gpus, systemType: node.systemType };
+
+    const linkIdStr = this.getFlagString(parsed, ["l"]);
+    if (linkIdStr) {
+      const maxLinkIndex =
+        Math.max(...gpus.map((gpu) => gpu.nvlinks.length), 0) - 1;
+
+      if (!/^\d+$/.test(linkIdStr)) {
+        return {
+          error: this.createError(
+            `Invalid NVLink id '${linkIdStr}'. Expected numeric value (0-${maxLinkIndex}).`,
+          ),
+        };
+      }
+
+      const linkId = parseInt(linkIdStr);
+      if (linkId > maxLinkIndex) {
+        return {
+          error: this.createError(
+            `Unable to query NVLink ${linkId}: link not found. Valid link ids: 0-${maxLinkIndex}`,
+          ),
+        };
+      }
+
+      selection.linkId = linkId;
+    }
+
+    return selection;
+  }
+
+  /**
+   * Session-scoped NVLink tunables for a GPU, created on first use
+   */
+  private getNvlinkSettings(node: DGXNode, gpu: GPU): NvlinkSettings {
+    const key = `${node.id}:${gpu.id}`;
+    let settings = this.nvlinkSettings.get(key);
+
+    if (!settings) {
+      settings = defaultNvlinkSettings(node.systemType);
+      this.nvlinkSettings.set(key, settings);
+    }
+
+    return settings;
+  }
+
+  /**
+   * Handle nvlink -re / --reseterrorcounters
+   */
+  private resetNvlinkErrorCounters(
+    selection: NvlinkSelection,
+    node: DGXNode,
+    context: CommandContext,
+  ): CommandResult {
+    const mutator = this.resolveMutator(context);
+    let output = "";
+
+    for (const gpu of selection.gpus) {
+      const nvlinks = gpu.nvlinks.map((link) =>
+        selection.linkId === undefined || link.linkId === selection.linkId
+          ? { ...link, txErrors: 0, rxErrors: 0, replayErrors: 0 }
+          : link,
+      );
+
+      mutator.updateGPU(node.id, gpu.id, { nvlinks });
+
+      const scope =
+        selection.linkId === undefined
+          ? `GPU ${gpu.id}`
+          : `GPU ${gpu.id} link ${selection.linkId}`;
+      output += `Successfully reset NVLink error counters for ${scope}.\n`;
+    }
+
+    return this.createSuccess(output);
+  }
+
+  /**
+   * Handle nvlink -sBwMode
+   */
+  private setNvlinkBwMode(
+    parsed: ParsedCommand,
+    selection: NvlinkSelection,
+    node: DGXNode,
+  ): CommandResult {
+    const raw = this.getFlagString(parsed, ["sBwMode"]);
+    const requested = raw.toUpperCase() as NvlinkBwMode;
+
+    if (!NVLINK_BW_MODES.includes(requested)) {
+      return this.createError(
+        `nvidia-smi nvlink: Invalid bandwidth mode '${raw}'.\n` +
+          `Valid modes: ${NVLINK_BW_MODES.join(", ")}`,
+      );
+    }
+
+    let output = "";
+    for (const gpu of selection.gpus) {
+      this.getNvlinkSettings(node, gpu).bwMode = requested;
+      output += `GPU ${gpu.id}: ${gpu.name}\n`;
+      output += `\tNVLink bandwidth mode set to ${requested}\n`;
+    }
+
+    return this.createSuccess(output);
+  }
+
+  /**
+   * Handle nvlink -sLowPwrThres
+   */
+  private setNvlinkLowPowerThreshold(
+    parsed: ParsedCommand,
+    selection: NvlinkSelection,
+    node: DGXNode,
+  ): CommandResult {
+    const raw = this.getFlagString(parsed, ["sLowPwrThres"]);
+
+    if (!/^\d+$/.test(raw) || parseInt(raw) < 1) {
+      return this.createError(
+        "nvidia-smi nvlink: -sLowPwrThres requires a positive threshold in units of 100 us\n" +
+          "Usage: nvidia-smi nvlink -sLowPwrThres 16",
+      );
+    }
+
+    const threshold = parseInt(raw);
+    let output = "";
+
+    for (const gpu of selection.gpus) {
+      this.getNvlinkSettings(node, gpu).lowPowerThreshold = threshold;
+      output += `GPU ${gpu.id}: ${gpu.name}\n`;
+      output += `\tLow power threshold set to ${threshold} (unit: 100 us)\n`;
+    }
+
+    return this.createSuccess(output);
+  }
+
+  /**
+   * Handle nvlink -sLWidth
+   */
+  private setNvlinkLinkWidth(
+    parsed: ParsedCommand,
+    selection: NvlinkSelection,
+    node: DGXNode,
+  ): CommandResult {
+    const raw = this.getFlagString(parsed, ["sLWidth"]);
+    const maxWidth = lanesPerLink(selection.systemType);
+    const width = parseInt(raw);
+
+    if (!/^\d+$/.test(raw) || width < 1 || width > maxWidth) {
+      return this.createError(
+        `nvidia-smi nvlink: -sLWidth requires a lane count between 1 and ${maxWidth}\n` +
+          `Usage: nvidia-smi nvlink -sLWidth ${maxWidth}`,
+      );
+    }
+
+    let output = "";
+    for (const gpu of selection.gpus) {
+      this.getNvlinkSettings(node, gpu).linkWidth = width;
+      output += `GPU ${gpu.id}: ${gpu.name}\n`;
+      output += `\tActive link width set to ${width}\n`;
+    }
+
+    return this.createSuccess(output);
   }
 
   /**

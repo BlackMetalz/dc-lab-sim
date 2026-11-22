@@ -356,6 +356,58 @@ describe("NvidiaSmiSimulator", () => {
       expect(result.output).toContain("Description:");
       expect(result.output).toContain("Options:");
     });
+
+    it("nvidia-smi nvlink --help should document the nvlink options", async () => {
+      await vi.waitFor(
+        () => {
+          expect(simulator["definitionRegistry"]).not.toBeNull();
+        },
+        { timeout: 5000 },
+      );
+
+      const parsed = parse("nvidia-smi nvlink --help");
+      const result = simulator.execute(parsed, context);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("nvidia-smi nvlink");
+      expect(result.output).toContain("--status");
+      // Subcommand help replaces the command-level help, not repeats it
+      expect(result.output).not.toContain("--query-gpu");
+    });
+  });
+
+  describe("NVLink subcommand", () => {
+    it("should report link status for --status and -s", () => {
+      for (const cmd of [
+        "nvidia-smi nvlink --status",
+        "nvidia-smi nvlink -s",
+      ]) {
+        const result = simulator.execute(parse(cmd), context);
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toContain("GPU 0:");
+      }
+    });
+
+    it("should report error counters for every advertised flag form", () => {
+      const forms = [
+        "nvidia-smi nvlink -e",
+        "nvidia-smi nvlink --error-counters",
+        "nvidia-smi nvlink --errorcounters",
+      ];
+
+      for (const cmd of forms) {
+        const result = simulator.execute(parse(cmd), context);
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toContain("NVLink Error Counters:");
+      }
+    });
+
+    it("should error when no option is given", () => {
+      const result = simulator.execute(parse("nvidia-smi nvlink"), context);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("--status");
+    });
   });
 
   describe("Topology Matrix", () => {

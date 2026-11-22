@@ -27,6 +27,7 @@ import {
 } from "@/cli/CommandDefinitionRegistry";
 import {
   formatCommandHelp,
+  formatSubcommandHelp,
   formatFlagHelp,
   formatValidationError,
 } from "@/cli/formatters";
@@ -89,7 +90,12 @@ export interface CommandMetadata {
  */
 export interface FlagMetadata {
   short?: string;
-  long: string;
+  /**
+   * Long form, written without dashes (`status`) or with the single dash some
+   * tools use for word-length flags (`-sBwMode`). Omit for flags that have
+   * only a short form.
+   */
+  long?: string;
   description: string;
   takesValue?: boolean;
   defaultValue?: string;
@@ -275,13 +281,21 @@ export abstract class BaseSimulator {
     if (cmdMeta.flags && cmdMeta.flags.length > 0) {
       output += `Options:\n`;
       for (const flag of cmdMeta.flags) {
-        const shortPart = flag.short ? `-${flag.short}, ` : "    ";
-        const longPart = `--${flag.long}`;
+        // A long form that already carries a dash keeps its own spelling,
+        // the way tools write `-sBwMode` or `-lgip`.
+        const forms = [
+          flag.short ? `-${flag.short}` : "",
+          flag.long
+            ? flag.long.startsWith("-")
+              ? flag.long
+              : `--${flag.long}`
+            : "",
+        ].filter(Boolean);
         const valuePart = flag.takesValue ? " VALUE" : "";
         const defaultPart = flag.defaultValue
           ? ` (default: ${flag.defaultValue})`
           : "";
-        output += `  ${shortPart}${longPart}${valuePart}\n`;
+        output += `  ${forms.join(", ")}${valuePart}\n`;
         output += `      ${flag.description}${defaultPart}\n`;
       }
       output += "\n";
@@ -651,6 +665,24 @@ export abstract class BaseSimulator {
     if (!def) return null;
 
     const verbose = parsed?.positionalArgs?.includes("more") ?? false;
+
+    // `<command> <subcommand> --help` documents the subcommand's own options
+    // (e.g. `nvidia-smi nvlink --status`) instead of the command-level help.
+    const subcommandName = parsed?.subcommands?.[0];
+    if (subcommandName) {
+      const sub = def.subcommands?.find((s) => s.name === subcommandName);
+      if (sub) {
+        return this.createSuccess(
+          formatSubcommandHelp(
+            def.command,
+            sub,
+            verbose,
+            def.common_usage_patterns ?? [],
+          ),
+        );
+      }
+    }
+
     return this.createSuccess(formatCommandHelp(def, verbose));
   }
 
