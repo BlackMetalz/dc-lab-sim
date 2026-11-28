@@ -11,6 +11,8 @@ import {
   completeSubcommand,
   completePath,
   completeSystemctlService,
+  completeMstDevice,
+  getMstDevicePaths,
   getCompletions,
   formatCompletionsForDisplay,
   applyCompletion,
@@ -303,6 +305,36 @@ describe("Tab Completion - Main getCompletions", () => {
     const result = getCompletions("cat /etc/sl");
     expect(result.completions).toContain("/etc/slurm");
     expect(result.type).toBe("path");
+  });
+});
+
+describe("Tab Completion - MST Devices", () => {
+  it("completes MST device paths for MFT tools", () => {
+    const result = completeMstDevice("/dev/mst/");
+    expect(result.completions.length).toBeGreaterThan(0);
+    expect(result.completions.every((p) => p.startsWith("/dev/mst/"))).toBe(
+      true,
+    );
+    expect(result.type).toBe("path");
+  });
+
+  it("offers MST devices after -d", () => {
+    const result = getCompletions("mlxlink -d /dev/mst/");
+    expect(result.completions).toEqual(getMstDevicePaths());
+  });
+
+  it("never offers GPU character devices to mlxlink", () => {
+    const result = getCompletions("mlxlink -c /dev/nvidia");
+    expect(result.completions).toEqual([]);
+  });
+
+  it("still offers GPU character devices to ordinary commands", () => {
+    const result = getCompletions("ls /dev/nvidia");
+    expect(result.completions).toContain("/dev/nvidia0");
+  });
+
+  it("exposes /dev/mst when browsing /dev", () => {
+    expect(completePath("/dev/m").completions).toContain("/dev/mst");
   });
 });
 

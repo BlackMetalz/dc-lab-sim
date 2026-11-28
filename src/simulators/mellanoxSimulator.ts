@@ -5,7 +5,13 @@ import type {
   SimulatorMetadata,
 } from "@/types/commands";
 import { BaseSimulator } from "./BaseSimulator";
-import type { BlueFieldDPU, InfiniBandHCA } from "@/types/hardware";
+import { getIBStandardName } from "./infinibandSimulator";
+import type {
+  BlueFieldDPU,
+  DGXNode,
+  InfiniBandHCA,
+  InfiniBandPort,
+} from "@/types/hardware";
 
 // Alias for shorter code
 type HCA = InfiniBandHCA;
@@ -42,10 +48,11 @@ export class MellanoxSimulator extends BaseSimulator {
         {
           name: "mlxlink",
           description: "Link diagnostics and monitoring",
-          usage: "mlxlink -d <device> [-c|--show_eye]",
+          usage: "mlxlink -d <device> [-p <port>] [-c|-e]",
           examples: [
             "mlxlink -d /dev/mst/mt4119_pciconf0",
-            "mlxlink -d /dev/mst/mt4119_pciconf0 -c",
+            "mlxlink -d /dev/mst/mt4119_pciconf0 -p 1 -c",
+            "mlxlink -d /dev/mst/mt4119_pciconf0 -p 1 -e",
           ],
         },
         {
@@ -358,6 +365,12 @@ export class MellanoxSimulator extends BaseSimulator {
   }
 
   // mlxlink - Link diagnostics
+  //
+  // Mirrors the real MFT utility: -d/--device is mandatory and must name an MST
+  // device (/dev/mst/...), never a GPU character device such as /dev/nvidia0.
+  // The counters view (-c / --show_counters) prints the "Physical Counters and
+  // BER Info" block that cable validation reads: effective physical errors and
+  // effective BER, compared port by port against its neighbours.
   private handleMLXLink(
     parsed: ParsedCommand,
     context: CommandContext,
@@ -372,116 +385,276 @@ export class MellanoxSimulator extends BaseSimulator {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const devicePath = this.getFlagString(parsed, ["d"]);
+    const devicePath = this.getFlagString(parsed, ["d", "device"]);
     if (!devicePath) {
+      return this.createMLXLinkMissingDeviceError(node, parsed);
+    }
+
+    const hca = this.resolveMLXLinkHCA(node, devicePath);
+    if (!hca) {
+      return {
+        output:
+          `\x1b[31m-E- Device ${devicePath} not found.\x1b[0m\n\n` +
+          this.formatMSTDeviceList(node),
+        exitCode: 1,
+      };
+    }
+
+    const portNumber = this.getFlagNumber(parsed, ["p", "port"], 1);
+    const port =
+      hca.ports.find((p) => p.portNumber === portNumber) ?? hca.ports[0];
+    if (!port) {
       return this.createError(
-        "Error: Device not specified. Use -d /dev/mst/<device>",
+        `-E- Port ${portNumber} is not available on ${devicePath}`,
       );
     }
 
-    // Accept both full paths (/dev/mst/mt41686_pciconf0) and short names (mlx5_0)
-    let hca = node.hcas.find((h) => h.devicePath === devicePath);
-    if (!hca && !devicePath.startsWith("/dev/mst/")) {
-      // Short name like "mlx5_0" — resolve by index: mlx5_N → hcas[N]
-      const idxMatch = devicePath.match(/mlx5_(\d+)/);
-      if (idxMatch) {
-        const idx = parseInt(idxMatch[1], 10);
-        if (idx >= 0 && idx < node.hcas.length) {
-          hca = node.hcas[idx];
-        }
-      }
-      // Fallback: try matching the short name inside the devicePath string
-      if (!hca) {
-        hca = node.hcas.find((h) => h.devicePath.includes(devicePath));
-      }
-      // Last resort: use the first HCA
-      if (!hca && node.hcas.length > 0) {
-        hca = node.hcas[0];
-      }
+    // -c / --show_counters: physical counters and BER info
+    if (this.hasAnyFlag(parsed, ["c", "show_counters"])) {
+      return this.createSuccess(
+        this.formatMLXLinkOperationalInfo(hca, port, devicePath, portNumber) +
+          this.formatMLXLinkTroubleshooting(port) +
+          this.formatMLXLinkCounters(hca, port),
+      );
     }
 
-    if (!hca) {
-      return this.createError(`Error: Device ${devicePath} not found`);
+    // -e / --show_eye: eye opening measurement
+    if (this.hasAnyFlag(parsed, ["e", "show_eye"])) {
+      return this.createSuccess(this.formatMLXLinkEye(hca, port));
     }
 
-    const port = hca.ports[0];
+    // Default: operational info only
+    let output = this.formatMLXLinkOperationalInfo(
+      hca,
+      port,
+      devicePath,
+      portNumber,
+    );
+    output += "Vendor                          : Mellanox\n";
+    output += "Part Number                     : MCP1650-H001E30\n\n";
+    output +=
+      port.state === "Active"
+        ? "\x1b[32m✓ Link is healthy\x1b[0m\n"
+        : "\x1b[31m✗ Link is not active\x1b[0m\n";
 
-    // Show counters
-    if (this.hasAnyFlag(parsed, ["c"])) {
-      let output = "\nOperational Info\n";
-      output += "----------------\n";
-      output += `State                           : ${port.state}\n`;
-      output += `Physical state                  : ${port.physicalState}\n`;
-      output += `Speed                           : ${port.rate} (${port.rate}Gb/s)\n`;
-      output += `Width                           : 4x\n`;
-      output += `FEC                             : RS-FEC - RS(528,514)\n`;
-      output += `Loopback Mode                   : No Loopback\n`;
-      output += `Auto Negotiation                : ON\n\n`;
+    return this.createSuccess(output);
+  }
 
-      output += "Counters\n";
-      output += "--------\n";
-      output += `Symbol Errors                   : ${port.errors.symbolErrors}\n`;
-      output += `Link Downed                     : ${port.errors.linkDowned}\n`;
-      output += `Port Receive Errors             : ${port.errors.portRcvErrors}\n`;
-      output += `Port Transmit Discards          : ${port.errors.portXmitDiscards}\n`;
-      output += `Port Transmit Wait              : ${port.errors.portXmitWait}\n\n`;
+  /**
+   * Resolve an HCA from a -d value. Accepts the full MST path
+   * (/dev/mst/mt4129_pciconf0) or the short IB device name (mlx5_0).
+   */
+  private resolveMLXLinkHCA(
+    node: DGXNode,
+    devicePath: string,
+  ): HCA | undefined {
+    const exact = node.hcas.find((h) => h.devicePath === devicePath);
+    if (exact) return exact;
+    if (devicePath.startsWith("/dev/mst/")) return undefined;
 
-      if (port.errors.symbolErrors > 0) {
-        output +=
-          "\x1b[33m⚠ Warning: Symbol errors detected. Check cable quality.\x1b[0m\n";
-      }
-      if (port.errors.linkDowned > 0) {
-        output +=
-          "\x1b[31m⚠ Critical: Link has gone down. Check cable connection.\x1b[0m\n";
-      }
-
-      return this.createSuccess(output);
+    // Short name like "mlx5_0" — resolve by index: mlx5_N → hcas[N]
+    const idxMatch = devicePath.match(/mlx5_(\d+)/);
+    if (idxMatch) {
+      const idx = parseInt(idxMatch[1], 10);
+      if (idx >= 0 && idx < node.hcas.length) return node.hcas[idx];
     }
 
-    // Show eye diagram (simulated)
-    if (this.hasAnyFlag(parsed, ["show_eye"])) {
-      let output = "\nEye Opening Measurement\n";
-      output += "=======================\n\n";
-      output += "Lane 0:\n";
-      output += "  Eye Height: 125 mV (Good)\n";
-      output += "  Eye Width:  0.85 UI (Good)\n";
-      output += "  Grade:      98/100\n\n";
-      output += "Lane 1:\n";
-      output += "  Eye Height: 122 mV (Good)\n";
-      output += "  Eye Width:  0.83 UI (Good)\n";
-      output += "  Grade:      96/100\n\n";
-      output += "Lane 2:\n";
-      output += "  Eye Height: 120 mV (Good)\n";
-      output += "  Eye Width:  0.82 UI (Good)\n";
-      output += "  Grade:      95/100\n\n";
-      output += "Lane 3:\n";
-      output += "  Eye Height: 123 mV (Good)\n";
-      output += "  Eye Width:  0.84 UI (Good)\n";
-      output += "  Grade:      97/100\n\n";
-      output += "\x1b[32m✓ All lanes show good signal quality\x1b[0m\n";
+    // Fallback: try matching the short name inside the devicePath string
+    return (
+      node.hcas.find((h) => h.devicePath.includes(devicePath)) ?? node.hcas[0]
+    );
+  }
 
-      return this.createSuccess(output);
+  /**
+   * The real tool refuses to run without -d. Make that failure teach the
+   * correct invocation instead of just restating the rule.
+   */
+  private createMLXLinkMissingDeviceError(
+    node: DGXNode,
+    parsed: ParsedCommand,
+  ): CommandResult {
+    // Device-looking tokens the user typed but did not attach to -d.
+    const strayTokens = [
+      ...parsed.subcommands,
+      ...parsed.positionalArgs,
+      ...Array.from(parsed.flags.values()).filter(
+        (v): v is string => typeof v === "string",
+      ),
+    ];
+    const gpuDevice = strayTokens.find((t) => t.startsWith("/dev/nvidia"));
+
+    let output =
+      "\x1b[31m-E- Device wasn't provided, please provide a device name using the -d flag\x1b[0m\n";
+
+    if (gpuDevice) {
+      output +=
+        `\n\x1b[33mNote: ${gpuDevice} is a GPU character device owned by the NVIDIA driver.\n` +
+        "mlxlink talks to the NIC through MST, so it needs a /dev/mst/... device.\x1b[0m\n";
     }
 
-    // Default: show link status
-    let output = `\nQuerying ${hca.caType} ${devicePath}\n\n`;
+    output += "\n" + this.formatMSTDeviceList(node);
+
+    const example = node.hcas[0]?.devicePath ?? "/dev/mst/mt4129_pciconf0";
+    output += "\nExamples:\n";
+    output += `  mlxlink -d ${example} -p 1       # link state\n`;
+    output += `  mlxlink -d ${example} -p 1 -c    # physical counters and BER\n`;
+    output += `  mlxlink -d ${example} -p 1 -e    # eye opening per lane\n`;
+
+    return { output, exitCode: 1 };
+  }
+
+  /** Shared "here is what you can target" listing for mlxlink errors. */
+  private formatMSTDeviceList(node: DGXNode): string {
+    if (node.hcas.length === 0 && node.dpus.length === 0) {
+      return "No MST devices found. Run 'mst start' first.\n";
+    }
+
+    let output = "Available MST devices (see 'mst status'):\n";
+    node.hcas.forEach((hca) => {
+      output += `  ${hca.devicePath.padEnd(30)}- ${hca.caType}\n`;
+    });
+    node.dpus.forEach((dpu) => {
+      output += `  ${dpu.devicePath.padEnd(30)}- BlueField DPU\n`;
+    });
+    return output;
+  }
+
+  private formatMLXLinkOperationalInfo(
+    hca: HCA,
+    port: InfiniBandPort,
+    devicePath: string,
+    portNumber: number,
+  ): string {
+    const standard = getIBStandardName(port.rate);
+    // NDR and faster use the 544,514 RS-FEC codeword; HDR and below use 528,514.
+    const fec =
+      port.rate >= 400
+        ? "Standard_RS-FEC - (544,514)"
+        : "Standard_RS-FEC - (528,514)";
+
+    let output = `\nQuerying ${hca.caType} ${devicePath} port ${portNumber}\n\n`;
     output += "Operational Info\n";
     output += "----------------\n";
     output += `State                           : ${port.state}\n`;
     output += `Physical state                  : ${port.physicalState}\n`;
-    output += `Speed                           : ${port.rate} (${port.rate}Gb/s)\n`;
+    output += `Speed                           : ${standard} (${port.rate}Gb/s)\n`;
     output += `Width                           : 4x\n`;
-    output += `FEC                             : RS-FEC\n`;
-    output += `Vendor                          : Mellanox\n`;
-    output += `Part Number                     : MCP1650-H001E30\n\n`;
+    output += `FEC                             : ${fec}\n`;
+    output += `Loopback Mode                   : No Loopback\n`;
+    output += `Auto Negotiation                : ON\n\n`;
+    return output;
+  }
 
-    if (port.state === "Active") {
-      output += "\x1b[32m✓ Link is healthy\x1b[0m\n";
-    } else {
-      output += "\x1b[31m✗ Link is not active\x1b[0m\n";
+  private formatMLXLinkTroubleshooting(port: InfiniBandPort): string {
+    const degraded = this.isMLXLinkPortDegraded(port);
+
+    let output = "Troubleshooting Info\n";
+    output += "--------------------\n";
+    output += `Status Opcode                   : ${degraded ? 1033 : 0}\n`;
+    output += `Group Opcode                    : ${degraded ? "Cable/Module" : "N/A"}\n`;
+    output += degraded
+      ? "Recommendation                  : Bad signal integrity. Reseat the cable/module;\n" +
+        "                                  replace it if the errors keep accumulating.\n\n"
+      : "Recommendation                  : No issue was observed\n\n";
+    return output;
+  }
+
+  private formatMLXLinkCounters(hca: HCA, port: InfiniBandPort): string {
+    const degraded = this.isMLXLinkPortDegraded(port);
+    const effectiveErrors = port.errors.symbolErrors;
+    const totalErrors = effectiveErrors + port.errors.portRcvErrors;
+
+    // A clean link reports the tool's "no errors measured" sentinel for the
+    // effective BER; raw BER is always a few decades worse than effective.
+    const effectiveBer = degraded
+      ? this.formatMLXLinkBER(totalErrors)
+      : "15E-255";
+    const rawBer = degraded
+      ? this.formatMLXLinkBER(totalErrors * 1000)
+      : "2E-14";
+
+    const perLane = [0, 1, 2, 3]
+      .map((lane) => {
+        const baseline = (hca.id * 7 + lane * 3) % 11;
+        return degraded
+          ? baseline + Math.ceil(totalErrors / 4) + lane
+          : baseline;
+      })
+      .join(",");
+
+    let output = "Physical Counters and BER Info\n";
+    output += "------------------------------\n";
+    output += `Time Since Last Clear [Min]     : ${(60 + hca.id * 13.5).toFixed(1)}\n`;
+    output += `Effective Physical Errors       : ${effectiveErrors}\n`;
+    output += `Effective Physical BER          : ${effectiveBer}\n`;
+    output += `Raw Physical Errors Per Lane    : ${perLane}\n`;
+    output += `Raw Physical BER                : ${rawBer}\n`;
+    output += `Link Down Counter               : ${port.errors.linkDowned}\n`;
+    output += `Link Error Recovery Counter     : ${port.errors.portXmitDiscards}\n`;
+
+    if (degraded) {
+      output +=
+        "\n\x1b[33m⚠ Effective physical errors are accumulating on this port. Compare the\n" +
+        "  effective BER against the neighbouring ports; a single outlier points at\n" +
+        "  the cable or module, not at the fabric.\x1b[0m\n";
+    }
+    if (port.errors.linkDowned > 0) {
+      output +=
+        "\x1b[31m⚠ Critical: Link has gone down. Check cable connection.\x1b[0m\n";
     }
 
-    return this.createSuccess(output);
+    return output;
+  }
+
+  /**
+   * Map an error count onto a plausible BER magnitude. More errors over the
+   * same measurement window means a worse (numerically larger) BER.
+   */
+  private formatMLXLinkBER(errors: number): string {
+    const exponent = Math.max(
+      5,
+      12 - Math.floor(Math.log10(Math.max(errors, 1))),
+    );
+    return `1E-${exponent}`;
+  }
+
+  private isMLXLinkPortDegraded(port: InfiniBandPort): boolean {
+    return (
+      port.errors.symbolErrors > 0 ||
+      port.errors.portRcvErrors > 0 ||
+      port.errors.linkDowned > 0 ||
+      port.state !== "Active"
+    );
+  }
+
+  private formatMLXLinkEye(hca: HCA, port: InfiniBandPort): string {
+    const degraded = this.isMLXLinkPortDegraded(port);
+
+    let output = "\nEye Opening Measurement\n";
+    output += "=======================\n\n";
+
+    [0, 1, 2, 3].forEach((lane) => {
+      // Deterministic per adapter/lane so repeated runs stay comparable.
+      const height = 125 - ((hca.id + lane * 2) % 6) - (degraded ? 70 : 0);
+      const width = 0.85 - ((hca.id + lane) % 4) * 0.01 - (degraded ? 0.3 : 0);
+      const grade = Math.max(
+        0,
+        98 - ((hca.id + lane * 3) % 5) - (degraded ? 60 : 0),
+      );
+      const verdict =
+        height >= 100 ? "Good" : height >= 70 ? "Marginal" : "Poor";
+
+      output += `Lane ${lane}:\n`;
+      output += `  Eye Height: ${height} mV (${verdict})\n`;
+      output += `  Eye Width:  ${width.toFixed(2)} UI (${verdict})\n`;
+      output += `  Grade:      ${grade}/100\n\n`;
+    });
+
+    output += degraded
+      ? "\x1b[33m⚠ Eye opening is marginal — signal integrity problem on this link\x1b[0m\n"
+      : "\x1b[32m✓ All lanes show good signal quality\x1b[0m\n";
+
+    return output;
   }
 
   // mlxcables - Cable/transceiver information

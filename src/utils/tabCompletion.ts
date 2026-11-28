@@ -9,6 +9,7 @@
  */
 
 import { peekCommandDefinitionRegistry } from "@/cli/CommandDefinitionRegistry";
+import { useSimulationStore } from "@/store/simulationStore";
 
 // ============================================================================
 // TYPES
@@ -442,6 +443,7 @@ export const SIMULATED_PATHS: Record<string, string[]> = {
   "/opt": ["nvidia", "mellanox", "slurm"],
   "/usr/local": ["cuda", "bin", "lib"],
   "/dev": [
+    "mst",
     "nvidia0",
     "nvidia1",
     "nvidia2",
@@ -455,6 +457,75 @@ export const SIMULATED_PATHS: Record<string, string[]> = {
     "infiniband",
   ],
 };
+
+/**
+ * MFT (Mellanox Firmware Tools) commands. These address the NIC through the
+ * MST driver, so their -d argument is always an /dev/mst/... device -- never a
+ * GPU character device like /dev/nvidia0.
+ */
+export const MST_TOOLS: string[] = [
+  "mlxlink",
+  "mlxconfig",
+  "mlxcables",
+  "mlxup",
+  "mlxfwmanager",
+  "mlxfwreset",
+  "mlxreg",
+  "mlxdump",
+  "flint",
+  "mstflint",
+  "mstconfig",
+];
+
+/** Used when the cluster is not available (tests, first render). */
+const FALLBACK_MST_DEVICES: string[] = [
+  "/dev/mst/mt4129_pciconf0",
+  "/dev/mst/mt4129_pciconf1",
+  "/dev/mst/mt4129_pciconf2",
+  "/dev/mst/mt4129_pciconf3",
+  "/dev/mst/mt4129_pciconf4",
+  "/dev/mst/mt4129_pciconf5",
+  "/dev/mst/mt4129_pciconf6",
+  "/dev/mst/mt4129_pciconf7",
+  "/dev/mst/mt41692_pciconf0",
+];
+
+/**
+ * MST device paths of the current cluster. Device ids depend on the selected
+ * architecture (mt4123 for ConnectX-6, mt4129 for ConnectX-7, ...), so read
+ * them from the live cluster instead of hardcoding one generation.
+ */
+export function getMstDevicePaths(): string[] {
+  try {
+    const state = useSimulationStore.getState();
+    const nodes = state?.cluster?.nodes ?? [];
+    const node =
+      nodes.find((n) => n.id === state.selectedNode) ?? nodes[0] ?? undefined;
+    if (!node) return FALLBACK_MST_DEVICES;
+
+    const paths = [
+      ...node.hcas.map((hca) => hca.devicePath),
+      ...node.dpus.map((dpu) => dpu.devicePath),
+    ].filter(Boolean);
+
+    return paths.length > 0 ? paths : FALLBACK_MST_DEVICES;
+  } catch {
+    return FALLBACK_MST_DEVICES;
+  }
+}
+
+/** Complete an MST device path for MFT tools. */
+export function completeMstDevice(prefix: string): CompletionResult {
+  const completions = filterCompletions(getMstDevicePaths(), prefix);
+  const commonPrefix = findCommonPrefix(completions);
+
+  return {
+    completions,
+    commonPrefix,
+    isPartial: completions.length > 1,
+    type: "path",
+  };
+}
 
 // ============================================================================
 // HELPER FUNCTIONS
@@ -696,6 +767,19 @@ export function getCompletions(
       )
     ) {
       return completeSystemctlService(context.currentWord);
+    }
+  }
+
+  // MFT tools take MST device paths. Offer those for -d, and for any /dev/...
+  // word, so `mlxlink -c /dev/<TAB>` cannot wander into GPU character devices.
+  if (MST_TOOLS.includes(command)) {
+    const prevWord = context.previousWords[context.previousWords.length - 1];
+    if (
+      prevWord === "-d" ||
+      prevWord === "--device" ||
+      context.currentWord.startsWith("/dev")
+    ) {
+      return completeMstDevice(context.currentWord);
     }
   }
 
