@@ -60,6 +60,8 @@ function getMutator(): StateMutator {
         activeContext.addXIDError(nodeId, gpuId, error),
       updateNodeHealth: (nodeId, health) =>
         activeContext.updateNodeHealth(nodeId, health),
+      setBMCFirmware: (nodeId, version) =>
+        activeContext.setBMCFirmware(nodeId, version),
       setMIGMode: (nodeId, gpuId, enabled) =>
         activeContext.setMIGMode(nodeId, gpuId, enabled),
       setSlurmState: (nodeId, state, reason) =>
@@ -83,6 +85,7 @@ function getMutator(): StateMutator {
       store.addXIDError(nodeId, gpuId, error),
     updateNodeHealth: (nodeId, health) =>
       store.updateNodeHealth(nodeId, health),
+    setBMCFirmware: (nodeId, version) => store.setBMCFirmware(nodeId, version),
     setMIGMode: (nodeId, gpuId, enabled) =>
       store.setMIGMode(nodeId, gpuId, enabled),
     setSlurmState: (nodeId, state, reason) =>

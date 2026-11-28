@@ -251,6 +251,13 @@ vi.mock("../../simulators/storageSimulator", () => ({
     getOutput: vi.fn(() => ""),
   })),
 }));
+vi.mock("../../simulators/nvfwupdSimulator", () => ({
+  NvfwupdSimulator: vi.fn(() => ({
+    execute: vi.fn(() => ""),
+    getOutput: vi.fn(() => ""),
+  })),
+}));
+
 vi.mock("../../simulators/nvlinkAuditSimulator", () => ({
   NvlinkAuditSimulator: vi.fn(() => ({
     execute: vi.fn(() => ""),

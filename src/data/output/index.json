@@ -3,7 +3,7 @@
   "title": "HPC Cluster Simulator Command Documentation Index",
   "version": "1.0.0",
   "generated": "2026-02-04T05:21:11.339220",
-  "total_commands": 214,
+  "total_commands": 215,
   "categories": {
     "gpu_management": {
       "description": "GPU monitoring and management tools",
@@ -821,7 +821,7 @@
     },
     "firmware": {
       "description": "Firmware management tools",
-      "command_count": 5,
+      "command_count": 6,
       "commands": [
         {
           "name": "flint",
@@ -862,6 +862,14 @@
           "has_subcommands": false,
           "state_domains_read": ["firmware_state"],
           "state_domains_write": ["firmware_state"]
+        },
+        {
+          "name": "nvfwupd",
+          "file": "firmware/nvfwupd.json",
+          "description": "Out-of-band firmware update tool for NVIDIA DGX, HGX and MGX systems. nvfwupd talks to the platform BMC over Redfish, so it updates the whole system bundle -- BMC, SBIOS, ERoT, CPLD, FPGA, GPU VBIOS,",
+          "has_subcommands": true,
+          "state_domains_read": ["firmware_state", "bmc_state"],
+          "state_domains_write": ["firmware_state", "bmc_state"]
         }
       ]
     },

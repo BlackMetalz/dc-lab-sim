@@ -52,6 +52,7 @@ export const AVAILABLE_COMMANDS: string[] = [
   "dcgmi",
   "nvsm",
   "nvlink-audit",
+  "nvfwupd",
   "nv-fabricmanager",
 
   // System
@@ -261,6 +262,25 @@ export const COMMAND_SUBCOMMANDS: Record<string, string[]> = {
   ],
   mlxconfig: ["-d", "-q", "query", "set", "reset"],
   mlxlink: ["-d", "-m", "-p", "-c", "-e"],
+  nvfwupd: [
+    "-t",
+    "-o",
+    "-c",
+    "-v",
+    "help",
+    "version",
+    "show_version",
+    "update_fw",
+    "show_update_progress",
+    "activate_fw",
+    "force_update",
+    "show_pkg_content",
+    "unpack",
+    "background_copy",
+    "perform_factory_reset",
+    "make_upd_targets",
+    "flint_update",
+  ],
   "nvlink-audit": [
     "--verbose",
     "-v",

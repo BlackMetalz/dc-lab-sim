@@ -35,6 +35,7 @@ export type StateChange =
   | (StateChangeBase & { type: "gpu-update"; data: Partial<GPU> })
   | (StateChangeBase & { type: "node-update"; data: Partial<Node> })
   | (StateChangeBase & { type: "node-health"; data: { health: HealthStatus } })
+  | (StateChangeBase & { type: "bmc-firmware"; data: { version: string } })
   | (StateChangeBase & { type: "xid-error"; data: XIDError })
   | (StateChangeBase & {
       type: "slurm-state";
@@ -165,6 +166,36 @@ export class ScenarioContext {
       data: { health },
       command,
       description: `Set ${nodeId} health to ${health}`,
+    });
+  }
+
+  /**
+   * Set the BMC firmware version in isolated state.
+   *
+   * Activating staged firmware changes what ipmitool and the BMC views report,
+   * so it has to go through the context rather than straight to the store.
+   */
+  setBMCFirmware(nodeId: string, version: string, command?: string): void {
+    if (this.readonly) {
+      logger.warn("Cannot update BMC firmware in readonly context");
+      return;
+    }
+
+    const node = this.getNode(nodeId);
+    if (!node) {
+      logger.error(`Node ${nodeId} not found in scenario context`);
+      return;
+    }
+
+    node.bmc.firmwareVersion = version;
+
+    this.mutations.push({
+      type: "bmc-firmware",
+      timestamp: Date.now(),
+      nodeId,
+      data: { version },
+      command,
+      description: `Set ${nodeId} BMC firmware to ${version}`,
     });
   }
 
@@ -403,6 +434,12 @@ export class ScenarioContext {
           }
           break;
 
+        case "bmc-firmware":
+          if (mutation.nodeId) {
+            store.setBMCFirmware(mutation.nodeId, mutation.data.version);
+          }
+          break;
+
         case "xid-error":
           if (mutation.nodeId !== undefined && mutation.gpuId !== undefined) {
             store.addXIDError(mutation.nodeId, mutation.gpuId, mutation.data);
@@ -542,11 +579,10 @@ export class ScenarioContext {
    * default if not set, matching real systemd behavior where most services
    * are running unless explicitly marked otherwise by a scenario.
    */
-  getServiceState(
-    nodeId: string,
-    serviceName: string,
-  ): "active" | "inactive" {
-    return this.serviceStates.get(this.serviceKey(nodeId, serviceName)) ?? "active";
+  getServiceState(nodeId: string, serviceName: string): "active" | "inactive" {
+    return (
+      this.serviceStates.get(this.serviceKey(nodeId, serviceName)) ?? "active"
+    );
   }
 
   /**

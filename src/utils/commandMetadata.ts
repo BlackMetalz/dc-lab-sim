@@ -1932,6 +1932,106 @@ export const COMMAND_METADATA: Record<string, CommandMetadata> = {
     ],
   },
 
+  nvfwupd: {
+    name: "nvfwupd",
+    category: "firmware",
+    shortDescription: "Out-of-band platform firmware update tool (DGX/HGX/MGX)",
+    longDescription:
+      "nvfwupd updates the whole platform firmware bundle -- BMC, SBIOS, ERoT, CPLD, FPGA, GPU VBIOS, NVSwitch and PCIe retimers -- from one signed PLDM package, talking to the BMC over Redfish rather than to the host OS. Because it works out of band it can recover a system whose OS will not boot. Writes land in the inactive slot: the new firmware only runs after an AC cycle or an activation command.",
+    syntax: "nvfwupd [ global options ] <command>",
+    difficulty: "advanced",
+    domains: ["domain1", "domain5"],
+
+    commonFlags: [
+      {
+        flag: "-t, --target ip= user= password=",
+        description: "BMC target; required by every system-facing command",
+        example:
+          "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version",
+      },
+      {
+        flag: "-p, --package <file>",
+        description: "PLDM firmware package (.fwpkg) to inspect or apply",
+        example: "show_version -p nvfw_DGX_0005_250415.1.1.fwpkg",
+      },
+      {
+        flag: "-y, --yes",
+        description: "Skip the confirmation prompt; required for scripted runs",
+        example: "update_fw -p nvfw_DGX_0005_250415.1.1.fwpkg -y",
+      },
+      {
+        flag: "-b, --background",
+        description: "Start the update and return a task id instead of waiting",
+        example: "update_fw -p pkg.fwpkg -y -b",
+      },
+      {
+        flag: "-s, --special <file>",
+        description:
+          "JSON naming the Redfish targets, to update one tray at a time",
+        example: "update_fw -p pkg.fwpkg -y -s update_bmc.json",
+      },
+      {
+        flag: "-i, --id <task>",
+        description: "Task id to poll with show_update_progress",
+        example: "show_update_progress -i 1",
+      },
+    ],
+
+    examples: [
+      {
+        command:
+          "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version",
+        description: "List the firmware currently installed on the system",
+      },
+      {
+        command:
+          "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version -p nvfw_DGX_0005_250415.1.1.fwpkg",
+        description:
+          "Compare installed firmware against a package; read the Up-To-Date column",
+      },
+      {
+        command:
+          "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin update_fw -p nvfw_DGX_0005_250415.1.1.fwpkg -y",
+        description: "Apply the bundle and wait for the task to finish",
+      },
+      {
+        command:
+          "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_update_progress -i 1",
+        description: "Poll a background update task",
+      },
+      {
+        command:
+          "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin activate_fw -c PWR_CYCLE",
+        description:
+          "Activate staged firmware so it becomes the running version",
+      },
+      {
+        command: "nvfwupd show_pkg_content -p nvfw_DGX_0005_250415.1.1.fwpkg",
+        description: "Inspect a package without touching a system",
+      },
+    ],
+
+    whenToUse:
+      "Use nvfwupd during system bring-up and before acceptance testing to bring a DGX to a known firmware baseline, and whenever a support case asks for a firmware level. It is also the tool of choice when the host OS is down, since it reaches the hardware through the BMC.",
+
+    relatedCommands: [
+      "ipmitool",
+      "mlxfwmanager",
+      "flint",
+      "nvidia-smi",
+      "nvsm",
+    ],
+
+    commonMistakes: [
+      "Expecting show_version to report the new version right after update_fw -- firmware is staged until an AC cycle or activate_fw",
+      "Forgetting -y in a script, so the run stops at the confirmation prompt",
+      "Running a second update while one is still in progress instead of polling show_update_progress",
+      "Expecting the platform bundle to update NIC or DPU firmware; that needs mlxfwmanager, flint or mlxup",
+      "Treating the N/A rows (InfoROM, PSU, NICs) as a failed update -- they cannot be written out of band",
+      "Attempting a downgrade without enabling force update first",
+    ],
+  },
+
   "nvlink-audit": {
     name: "nvlink-audit",
     category: "diagnostics",

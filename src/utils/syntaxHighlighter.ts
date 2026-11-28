@@ -8,43 +8,43 @@
  */
 export const ANSI = {
   // Reset
-  reset: '\x1b[0m',
+  reset: "\x1b[0m",
 
   // Styles
-  bold: '\x1b[1m',
-  dim: '\x1b[2m',
-  italic: '\x1b[3m',
-  underline: '\x1b[4m',
+  bold: "\x1b[1m",
+  dim: "\x1b[2m",
+  italic: "\x1b[3m",
+  underline: "\x1b[4m",
 
   // Foreground colors
-  black: '\x1b[30m',
-  red: '\x1b[31m',
-  green: '\x1b[32m',
-  yellow: '\x1b[33m',
-  blue: '\x1b[34m',
-  magenta: '\x1b[35m',
-  cyan: '\x1b[36m',
-  white: '\x1b[37m',
+  black: "\x1b[30m",
+  red: "\x1b[31m",
+  green: "\x1b[32m",
+  yellow: "\x1b[33m",
+  blue: "\x1b[34m",
+  magenta: "\x1b[35m",
+  cyan: "\x1b[36m",
+  white: "\x1b[37m",
 
   // Bright foreground colors
-  brightBlack: '\x1b[90m',
-  brightRed: '\x1b[91m',
-  brightGreen: '\x1b[92m',
-  brightYellow: '\x1b[93m',
-  brightBlue: '\x1b[94m',
-  brightMagenta: '\x1b[95m',
-  brightCyan: '\x1b[96m',
-  brightWhite: '\x1b[97m',
+  brightBlack: "\x1b[90m",
+  brightRed: "\x1b[91m",
+  brightGreen: "\x1b[92m",
+  brightYellow: "\x1b[93m",
+  brightBlue: "\x1b[94m",
+  brightMagenta: "\x1b[95m",
+  brightCyan: "\x1b[96m",
+  brightWhite: "\x1b[97m",
 
   // Background colors
-  bgBlack: '\x1b[40m',
-  bgRed: '\x1b[41m',
-  bgGreen: '\x1b[42m',
-  bgYellow: '\x1b[43m',
-  bgBlue: '\x1b[44m',
-  bgMagenta: '\x1b[45m',
-  bgCyan: '\x1b[46m',
-  bgWhite: '\x1b[47m',
+  bgBlack: "\x1b[40m",
+  bgRed: "\x1b[41m",
+  bgGreen: "\x1b[42m",
+  bgYellow: "\x1b[43m",
+  bgBlue: "\x1b[44m",
+  bgMagenta: "\x1b[45m",
+  bgCyan: "\x1b[46m",
+  bgWhite: "\x1b[47m",
 } as const;
 
 /**
@@ -87,62 +87,97 @@ export const DEFAULT_HIGHLIGHT_CONFIG: SyntaxHighlightConfig = {
  * Known commands for highlighting
  */
 const KNOWN_COMMANDS = new Set([
-  'nvidia-smi',
-  'dcgmi',
-  'nvsm',
-  'ipmitool',
-  'ibstat',
-  'ibportstate',
-  'iblinkinfo',
-  'perfquery',
-  'ibdiagnet',
-  'mlxconfig',
-  'mlxlink',
-  'mlxcables',
-  'mlxup',
-  'mst',
-  'sinfo',
-  'squeue',
-  'scontrol',
-  'sbatch',
-  'srun',
-  'scancel',
-  'sacct',
-  'docker',
-  'ngc',
-  'enroot',
-  'bcm',
-  'bcm-node',
-  'systemctl',
-  'journalctl',
-  'lscpu',
-  'free',
-  'lspci',
-  'dmidecode',
-  'dmesg',
-  'df',
-  'mount',
-  'ls',
-  'cat',
-  'grep',
-  'cd',
-  'pwd',
-  'hpl',
-  'nccl-test',
-  'gpu-burn',
-  'nvlink-audit',
-  'mlxfwmanager',
-  'hostnamectl',
-  'timedatectl',
+  "nvidia-smi",
+  "dcgmi",
+  "nvsm",
+  "ipmitool",
+  "ibstat",
+  "ibportstate",
+  "iblinkinfo",
+  "perfquery",
+  "ibdiagnet",
+  "mlxconfig",
+  "mlxlink",
+  "mlxcables",
+  "mlxup",
+  "mst",
+  "sinfo",
+  "squeue",
+  "scontrol",
+  "sbatch",
+  "srun",
+  "scancel",
+  "sacct",
+  "docker",
+  "ngc",
+  "enroot",
+  "bcm",
+  "bcm-node",
+  "systemctl",
+  "journalctl",
+  "lscpu",
+  "free",
+  "lspci",
+  "dmidecode",
+  "dmesg",
+  "df",
+  "mount",
+  "ls",
+  "cat",
+  "grep",
+  "cd",
+  "pwd",
+  "hpl",
+  "nccl-test",
+  "gpu-burn",
+  "nvlink-audit",
+  "nvfwupd",
+  "mlxfwmanager",
+  "hostnamectl",
+  "timedatectl",
 ]);
 
 /**
  * Keywords that indicate status or importance
  */
 const STATUS_KEYWORDS = {
-  success: ['ok', 'passed', 'success', 'successful', 'complete', 'completed', 'ready', 'active', 'running', 'up', 'enabled', 'healthy', 'good'],
-  error: ['error', 'failed', 'failure', 'fatal', 'critical', 'down', 'disabled', 'unhealthy', 'bad', 'xid', 'fault'],
-  warning: ['warning', 'warn', 'deprecated', 'degraded', 'pending', 'unknown', 'caution'],
+  success: [
+    "ok",
+    "passed",
+    "success",
+    "successful",
+    "complete",
+    "completed",
+    "ready",
+    "active",
+    "running",
+    "up",
+    "enabled",
+    "healthy",
+    "good",
+  ],
+  error: [
+    "error",
+    "failed",
+    "failure",
+    "fatal",
+    "critical",
+    "down",
+    "disabled",
+    "unhealthy",
+    "bad",
+    "xid",
+    "fault",
+  ],
+  warning: [
+    "warning",
+    "warn",
+    "deprecated",
+    "degraded",
+    "pending",
+    "unknown",
+    "caution",
+  ],
 };
 
 /**
@@ -190,7 +225,10 @@ const PATTERNS = {
 /**
  * Highlight a command string (input line)
  */
-export function highlightCommand(input: string, config: Partial<SyntaxHighlightConfig> = {}): string {
+export function highlightCommand(
+  input: string,
+  config: Partial<SyntaxHighlightConfig> = {},
+): string {
   const cfg = { ...DEFAULT_HIGHLIGHT_CONFIG, ...config };
   let result = input;
 
@@ -199,13 +237,13 @@ export function highlightCommand(input: string, config: Partial<SyntaxHighlightC
   if (parts.length === 0) return input;
 
   const command = parts[0];
-  const args = parts.slice(1).join(' ');
+  const args = parts.slice(1).join(" ");
 
   // Highlight the command if known
   if (cfg.commands && KNOWN_COMMANDS.has(command)) {
     result = `${ANSI.brightCyan}${command}${ANSI.reset}`;
     if (args) {
-      result += ' ' + highlightArguments(args, cfg);
+      result += " " + highlightArguments(args, cfg);
     }
   } else {
     result = highlightArguments(input, cfg);
@@ -217,13 +255,16 @@ export function highlightCommand(input: string, config: Partial<SyntaxHighlightC
 /**
  * Highlight command arguments
  */
-function highlightArguments(args: string, config: SyntaxHighlightConfig): string {
+function highlightArguments(
+  args: string,
+  config: SyntaxHighlightConfig,
+): string {
   let result = args;
 
   // Highlight flags
   if (config.flags) {
     result = result.replace(PATTERNS.flag, (match, flag) => {
-      const prefix = match.startsWith(' ') ? ' ' : '';
+      const prefix = match.startsWith(" ") ? " " : "";
       return `${prefix}${ANSI.yellow}${flag}${ANSI.reset}`;
     });
   }
@@ -231,15 +272,21 @@ function highlightArguments(args: string, config: SyntaxHighlightConfig): string
   // Highlight paths
   if (config.paths) {
     result = result.replace(PATTERNS.path, (match, path) => {
-      const prefix = match.startsWith(' ') ? ' ' : '';
+      const prefix = match.startsWith(" ") ? " " : "";
       return `${prefix}${ANSI.blue}${path}${ANSI.reset}`;
     });
   }
 
   // Highlight quoted strings
   if (config.strings) {
-    result = result.replace(PATTERNS.singleQuotedString, `${ANSI.green}'$1'${ANSI.reset}`);
-    result = result.replace(PATTERNS.doubleQuotedString, `${ANSI.green}"$1"${ANSI.reset}`);
+    result = result.replace(
+      PATTERNS.singleQuotedString,
+      `${ANSI.green}'$1'${ANSI.reset}`,
+    );
+    result = result.replace(
+      PATTERNS.doubleQuotedString,
+      `${ANSI.green}"$1"${ANSI.reset}`,
+    );
   }
 
   return result;
@@ -248,18 +295,21 @@ function highlightArguments(args: string, config: SyntaxHighlightConfig): string
 /**
  * Highlight command output
  */
-export function highlightOutput(output: string, config: Partial<SyntaxHighlightConfig> = {}): string {
+export function highlightOutput(
+  output: string,
+  config: Partial<SyntaxHighlightConfig> = {},
+): string {
   const cfg = { ...DEFAULT_HIGHLIGHT_CONFIG, ...config };
   let result = output;
 
   // Skip if output already contains ANSI codes
-  if (output.includes('\x1b[')) {
+  if (output.includes("\x1b[")) {
     return output;
   }
 
   // Highlight status keywords first (line by line to preserve context)
-  const lines = result.split('\n');
-  result = lines.map(line => highlightLine(line, cfg)).join('\n');
+  const lines = result.split("\n");
+  result = lines.map((line) => highlightLine(line, cfg)).join("\n");
 
   return result;
 }
@@ -273,40 +323,49 @@ function highlightLine(line: string, config: SyntaxHighlightConfig): string {
 
   // Check for error patterns
   if (config.errors) {
-    const hasError = STATUS_KEYWORDS.error.some(keyword =>
-      lowerLine.includes(keyword.toLowerCase())
+    const hasError = STATUS_KEYWORDS.error.some((keyword) =>
+      lowerLine.includes(keyword.toLowerCase()),
     );
     if (hasError) {
       // Highlight error keywords
-      STATUS_KEYWORDS.error.forEach(keyword => {
-        const regex = new RegExp(`\\b(${keyword})\\b`, 'gi');
-        result = result.replace(regex, `${ANSI.red}${ANSI.bold}$1${ANSI.reset}`);
+      STATUS_KEYWORDS.error.forEach((keyword) => {
+        const regex = new RegExp(`\\b(${keyword})\\b`, "gi");
+        result = result.replace(
+          regex,
+          `${ANSI.red}${ANSI.bold}$1${ANSI.reset}`,
+        );
       });
     }
   }
 
   // Check for warning patterns
   if (config.warnings) {
-    const hasWarning = STATUS_KEYWORDS.warning.some(keyword =>
-      lowerLine.includes(keyword.toLowerCase())
+    const hasWarning = STATUS_KEYWORDS.warning.some((keyword) =>
+      lowerLine.includes(keyword.toLowerCase()),
     );
     if (hasWarning) {
-      STATUS_KEYWORDS.warning.forEach(keyword => {
-        const regex = new RegExp(`\\b(${keyword})\\b`, 'gi');
-        result = result.replace(regex, `${ANSI.yellow}${ANSI.bold}$1${ANSI.reset}`);
+      STATUS_KEYWORDS.warning.forEach((keyword) => {
+        const regex = new RegExp(`\\b(${keyword})\\b`, "gi");
+        result = result.replace(
+          regex,
+          `${ANSI.yellow}${ANSI.bold}$1${ANSI.reset}`,
+        );
       });
     }
   }
 
   // Check for success patterns
   if (config.success) {
-    const hasSuccess = STATUS_KEYWORDS.success.some(keyword =>
-      lowerLine.includes(keyword.toLowerCase())
+    const hasSuccess = STATUS_KEYWORDS.success.some((keyword) =>
+      lowerLine.includes(keyword.toLowerCase()),
     );
     if (hasSuccess) {
-      STATUS_KEYWORDS.success.forEach(keyword => {
-        const regex = new RegExp(`\\b(${keyword})\\b`, 'gi');
-        result = result.replace(regex, `${ANSI.green}${ANSI.bold}$1${ANSI.reset}`);
+      STATUS_KEYWORDS.success.forEach((keyword) => {
+        const regex = new RegExp(`\\b(${keyword})\\b`, "gi");
+        result = result.replace(
+          regex,
+          `${ANSI.green}${ANSI.bold}$1${ANSI.reset}`,
+        );
       });
     }
   }
@@ -317,16 +376,28 @@ function highlightLine(line: string, config: SyntaxHighlightConfig): string {
     result = result.replace(PATTERNS.gpuId, `${ANSI.cyan}$1${ANSI.reset}`);
 
     // PCI addresses
-    result = result.replace(PATTERNS.pciAddress, `${ANSI.magenta}$1${ANSI.reset}`);
+    result = result.replace(
+      PATTERNS.pciAddress,
+      `${ANSI.magenta}$1${ANSI.reset}`,
+    );
 
     // Temperature
-    result = result.replace(PATTERNS.temperature, `${ANSI.yellow}$1${ANSI.reset}`);
+    result = result.replace(
+      PATTERNS.temperature,
+      `${ANSI.yellow}$1${ANSI.reset}`,
+    );
 
     // Power
-    result = result.replace(PATTERNS.power, `${ANSI.brightYellow}$1${ANSI.reset}`);
+    result = result.replace(
+      PATTERNS.power,
+      `${ANSI.brightYellow}$1${ANSI.reset}`,
+    );
 
     // Memory
-    result = result.replace(PATTERNS.memory, `${ANSI.brightBlue}$1${ANSI.reset}`);
+    result = result.replace(
+      PATTERNS.memory,
+      `${ANSI.brightBlue}$1${ANSI.reset}`,
+    );
   }
 
   // Highlight IP addresses
@@ -351,10 +422,13 @@ function highlightLine(line: string, config: SyntaxHighlightConfig): string {
  * Highlight table-formatted output
  * Adds colors to table headers and separators
  */
-export function highlightTable(table: string, headerColor: string = ANSI.bold): string {
+export function highlightTable(
+  table: string,
+  headerColor: string = ANSI.bold,
+): string {
   if (!table) return table;
 
-  const lines = table.split('\n');
+  const lines = table.split("\n");
   if (lines.length === 0) return table;
 
   const result: string[] = [];
@@ -365,7 +439,7 @@ export function highlightTable(table: string, headerColor: string = ANSI.bold): 
     // Detect header lines (usually first line or lines with dashes)
     if (i === 0 || line.match(/^[+\-=|]+$/)) {
       result.push(`${headerColor}${line}${ANSI.reset}`);
-    } else if (line.includes('|') && i <= 2) {
+    } else if (line.includes("|") && i <= 2) {
       // Table headers (usually within first few lines with |)
       result.push(`${headerColor}${line}${ANSI.reset}`);
     } else {
@@ -373,7 +447,7 @@ export function highlightTable(table: string, headerColor: string = ANSI.bold): 
     }
   }
 
-  return result.join('\n');
+  return result.join("\n");
 }
 
 /**
@@ -384,13 +458,13 @@ export function highlightKeyValue(text: string): string {
   // Pattern: Key: Value
   let result = text.replace(
     /^(\s*)([A-Za-z][\w\s-]+?)(\s*:\s*)(.+)$/gm,
-    `$1${ANSI.cyan}$2${ANSI.reset}$3$4`
+    `$1${ANSI.cyan}$2${ANSI.reset}$3$4`,
   );
 
   // Pattern: Key = Value
   result = result.replace(
     /^(\s*)([A-Za-z][\w\s-]+?)(\s*=\s*)(.+)$/gm,
-    `$1${ANSI.cyan}$2${ANSI.reset}$3$4`
+    `$1${ANSI.cyan}$2${ANSI.reset}$3$4`,
   );
 
   return result;
@@ -403,7 +477,7 @@ export function highlightNvidiaSmi(output: string): string {
   let result = output;
 
   // Skip if already has ANSI codes
-  if (output.includes('\x1b[')) {
+  if (output.includes("\x1b[")) {
     return output;
   }
 
@@ -414,15 +488,19 @@ export function highlightNvidiaSmi(output: string): string {
   result = result.replace(/(\d+)C(\s|$)/g, `${ANSI.yellow}$1C${ANSI.reset}$2`);
 
   // Highlight power usage
-  result = result.replace(/(\d+)W\s*\/\s*(\d+)W/g,
-    `${ANSI.brightYellow}$1W${ANSI.reset} / ${ANSI.dim}$2W${ANSI.reset}`);
+  result = result.replace(
+    /(\d+)W\s*\/\s*(\d+)W/g,
+    `${ANSI.brightYellow}$1W${ANSI.reset} / ${ANSI.dim}$2W${ANSI.reset}`,
+  );
 
   // Highlight memory usage
-  result = result.replace(/(\d+)MiB\s*\/\s*(\d+)MiB/g,
-    `${ANSI.brightBlue}$1MiB${ANSI.reset} / ${ANSI.dim}$2MiB${ANSI.reset}`);
+  result = result.replace(
+    /(\d+)MiB\s*\/\s*(\d+)MiB/g,
+    `${ANSI.brightBlue}$1MiB${ANSI.reset} / ${ANSI.dim}$2MiB${ANSI.reset}`,
+  );
 
   // Highlight utilization percentages
-  result = result.replace(/(\d+)%/g, match => {
+  result = result.replace(/(\d+)%/g, (match) => {
     const percent = parseInt(match);
     if (percent >= 80) {
       return `${ANSI.green}${match}${ANSI.reset}`;
@@ -447,22 +525,34 @@ export function highlightDcgmi(output: string): string {
   let result = output;
 
   // Skip if already has ANSI codes
-  if (output.includes('\x1b[')) {
+  if (output.includes("\x1b[")) {
     return output;
   }
 
   // Highlight status values
   result = result.replace(/\bHealthy\b/gi, `${ANSI.green}Healthy${ANSI.reset}`);
-  result = result.replace(/\bWarning\b/gi, `${ANSI.yellow}Warning${ANSI.reset}`);
+  result = result.replace(
+    /\bWarning\b/gi,
+    `${ANSI.yellow}Warning${ANSI.reset}`,
+  );
   result = result.replace(/\bFailure\b/gi, `${ANSI.red}Failure${ANSI.reset}`);
 
   // Highlight pass/fail
-  result = result.replace(/\bPASS\b/g, `${ANSI.green}${ANSI.bold}PASS${ANSI.reset}`);
-  result = result.replace(/\bFAIL\b/g, `${ANSI.red}${ANSI.bold}FAIL${ANSI.reset}`);
+  result = result.replace(
+    /\bPASS\b/g,
+    `${ANSI.green}${ANSI.bold}PASS${ANSI.reset}`,
+  );
+  result = result.replace(
+    /\bFAIL\b/g,
+    `${ANSI.red}${ANSI.bold}FAIL${ANSI.reset}`,
+  );
   result = result.replace(/\bSKIP\b/g, `${ANSI.yellow}SKIP${ANSI.reset}`);
 
   // Highlight GPU IDs
-  result = result.replace(/GPU ID:\s*(\d+)/gi, `GPU ID: ${ANSI.cyan}$1${ANSI.reset}`);
+  result = result.replace(
+    /GPU ID:\s*(\d+)/gi,
+    `GPU ID: ${ANSI.cyan}$1${ANSI.reset}`,
+  );
 
   return result;
 }
@@ -474,7 +564,7 @@ export function highlightInfiniBand(output: string): string {
   let result = output;
 
   // Skip if already has ANSI codes
-  if (output.includes('\x1b[')) {
+  if (output.includes("\x1b[")) {
     return output;
   }
 
@@ -485,7 +575,10 @@ export function highlightInfiniBand(output: string): string {
   result = result.replace(/\bPolling\b/g, `${ANSI.yellow}Polling${ANSI.reset}`);
 
   // Highlight link speeds
-  result = result.replace(/(\d+)\s*(Gbps|GT\/s)/g, `${ANSI.cyan}$1 $2${ANSI.reset}`);
+  result = result.replace(
+    /(\d+)\s*(Gbps|GT\/s)/g,
+    `${ANSI.cyan}$1 $2${ANSI.reset}`,
+  );
 
   // Highlight GUIDs
   result = result.replace(/(0x[0-9a-f]{16})/gi, `${ANSI.dim}$1${ANSI.reset}`);
@@ -499,7 +592,9 @@ export function highlightInfiniBand(output: string): string {
 /**
  * Create a syntax highlighting configuration
  */
-export function createHighlightConfig(overrides: Partial<SyntaxHighlightConfig>): SyntaxHighlightConfig {
+export function createHighlightConfig(
+  overrides: Partial<SyntaxHighlightConfig>,
+): SyntaxHighlightConfig {
   return { ...DEFAULT_HIGHLIGHT_CONFIG, ...overrides };
 }
 
@@ -544,5 +639,5 @@ export const MINIMAL_HIGHLIGHT_CONFIG: SyntaxHighlightConfig = {
  */
 export function stripAnsi(text: string): string {
   // eslint-disable-next-line no-control-regex
-  return text.replace(/\x1b\[[0-9;]*m/g, '');
+  return text.replace(/\x1b\[[0-9;]*m/g, "");
 }

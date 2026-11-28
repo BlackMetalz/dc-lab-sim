@@ -41,6 +41,7 @@ export interface StateMutator {
   updateGPU(nodeId: string, gpuId: number, updates: Partial<GPU>): void;
   addXIDError(nodeId: string, gpuId: number, error: XIDError): void;
   updateNodeHealth(nodeId: string, health: HealthStatus): void;
+  setBMCFirmware(nodeId: string, version: string): void;
   setMIGMode(nodeId: string, gpuId: number, enabled: boolean): void;
   setSlurmState(
     nodeId: string,
@@ -1031,6 +1032,7 @@ export abstract class BaseSimulator {
           sc.addXIDError(nodeId, gpuId, error),
         updateNodeHealth: (nodeId, health) =>
           sc.updateNodeHealth(nodeId, health),
+        setBMCFirmware: (nodeId, version) => sc.setBMCFirmware(nodeId, version),
         setMIGMode: (nodeId, gpuId, enabled) =>
           sc.setMIGMode(nodeId, gpuId, enabled),
         setSlurmState: (nodeId, state, reason) =>
@@ -1048,6 +1050,8 @@ export abstract class BaseSimulator {
         store.addXIDError(nodeId, gpuId, error),
       updateNodeHealth: (nodeId, health) =>
         store.updateNodeHealth(nodeId, health),
+      setBMCFirmware: (nodeId, version) =>
+        store.setBMCFirmware(nodeId, version),
       setMIGMode: (nodeId, gpuId, enabled) =>
         store.setMIGMode(nodeId, gpuId, enabled),
       setSlurmState: (nodeId, state, reason) =>

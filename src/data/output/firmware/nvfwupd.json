@@ -1,0 +1,555 @@
+{
+  "command": "nvfwupd",
+  "category": "firmware",
+  "description": "Out-of-band firmware update tool for NVIDIA DGX, HGX and MGX systems. nvfwupd talks to the platform BMC over Redfish, so it updates the whole system bundle -- BMC, SBIOS, ERoT, CPLD, FPGA, GPU VBIOS, NVSwitch and PCIe retimers -- from a single signed PLDM package (.fwpkg) without booting the host OS. Writes land in the inactive firmware slot; an AC cycle or an activation command is required before the new firmware becomes the running version.",
+  "synopsis": "nvfwupd [ global options ] <command>",
+  "version_documented": "nvfwupd 2.1.3",
+  "source_urls": [
+    "https://docs.nvidia.com/dgx/dgxh100-fw-update-guide/nvfwupd-reference.html",
+    "https://docs.nvidia.com/dgx/dgxh100-fw-update-guide/view-fw-components-packages.html",
+    "https://docs.nvidia.com/multi-node-nvlink-systems/nvfupd-guide/introduction.html"
+  ],
+  "installation": {
+    "package": "nvfwupd",
+    "notes": "Downloaded from the NVIDIA Enterprise Support Portal as a standalone x86_64 or arm64 binary. It is not part of MFT or MLNX_OFED. Runs from any Linux host that can reach the target BMC over the network; it does not have to run on the system being updated."
+  },
+  "global_options": [
+    {
+      "short": "-t",
+      "long": "--target",
+      "description": "BMC or NVOS target to operate on. Takes space-separated key=value pairs: ip= (required), user= (required), password= (required), port= (port forwarding), servertype= (platform override). Use the NVOS IP for switch targets.",
+      "arguments": "ip=<ip> user=<id> password=<pw> [port=<n>] [servertype=<type>]",
+      "argument_type": "string",
+      "required": true,
+      "example": "-t ip=192.168.0.100 user=admin password=dgxadmin servertype=DGX"
+    },
+    {
+      "short": "-o",
+      "long": "--os_target",
+      "description": "Host OS SSH target for in-band workflows such as flint_update. Takes the same key=value pairs as --target.",
+      "arguments": "ip=<ip> user=<id> password=<pw> [port=<n>]",
+      "argument_type": "string",
+      "example": "-o ip=10.0.0.10 user=root password=secret"
+    },
+    {
+      "short": "-c",
+      "long": "--config",
+      "description": "Path to a YAML config file describing one or more targets. Used to update or query several systems in one run; parallel updates require nvfwupd 2.0.5 or later.",
+      "arguments": "<file>",
+      "argument_type": "string",
+      "example": "-c config.yaml"
+    },
+    {
+      "short": "-v",
+      "long": "--verbose",
+      "description": "Increase verbosity and write a logfile. The default log path is the current working directory."
+    }
+  ],
+  "subcommands": [
+    {
+      "name": "help",
+      "description": "Show tool help.",
+      "options": []
+    },
+    {
+      "name": "version",
+      "description": "Show the nvfwupd version.",
+      "options": []
+    },
+    {
+      "name": "show_pkg_content",
+      "description": "List the firmware devices carried by a PLDM package without contacting a target.",
+      "options": [
+        {
+          "short": "-p",
+          "long": "--package",
+          "description": "PLDM firmware package",
+          "arguments": "<file>",
+          "argument_type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "unpack",
+      "description": "Unpack a PLDM firmware package to disk.",
+      "options": [
+        {
+          "short": "-p",
+          "long": "--package",
+          "description": "PLDM firmware package",
+          "arguments": "<file>",
+          "argument_type": "string",
+          "required": true
+        },
+        {
+          "short": "-o",
+          "long": "--outdir",
+          "description": "Directory to save the unpacked files; defaults to the current working directory",
+          "arguments": "<dir>",
+          "argument_type": "string"
+        }
+      ]
+    },
+    {
+      "name": "show_version",
+      "description": "Show installed firmware versions. With a package, compares each component against the version the package carries and prints an Up-To-Date column.",
+      "options": [
+        {
+          "short": "-p",
+          "long": "--package",
+          "description": "PLDM package to compare the installed versions against. Several packages can be listed, for example a motherboard tray and a GPU tray bundle.",
+          "arguments": "<file> [<file> ...]",
+          "argument_type": "string"
+        },
+        {
+          "short": "-j",
+          "long": "--json",
+          "description": "Show output in JSON (nvfwupd 2.0.5 and later)"
+        },
+        {
+          "short": "-s",
+          "long": "--staged",
+          "description": "Show firmware that has been written to the inactive slot but is not running yet"
+        },
+        {
+          "short": "-i",
+          "long": "--inventory",
+          "description": "Show software inventory, such as IST vector versions"
+        }
+      ]
+    },
+    {
+      "name": "update_fw",
+      "description": "Update firmware from a PLDM package through the BMC. By default the tool waits for the task, printing progress, and the new firmware is only staged until it is activated.",
+      "options": [
+        {
+          "short": "-p",
+          "long": "--package",
+          "description": "PLDM firmware package to apply",
+          "arguments": "<file>",
+          "argument_type": "string",
+          "required": true
+        },
+        {
+          "short": "-y",
+          "long": "--yes",
+          "description": "Bypass the confirmation prompt; required for scripted runs"
+        },
+        {
+          "short": "-b",
+          "long": "--background",
+          "description": "Start the update and exit without waiting; poll the returned task id with show_update_progress"
+        },
+        {
+          "short": "-s",
+          "long": "--special",
+          "description": "Special Update JSON file naming the Redfish FirmwareInventory targets to write, used to update one tray or one component at a time",
+          "arguments": "<file>",
+          "argument_type": "string"
+        },
+        {
+          "short": "-o",
+          "long": "--oem_parameters",
+          "description": "OEM parameters JSON file",
+          "arguments": "<file>",
+          "argument_type": "string"
+        },
+        {
+          "short": "-e",
+          "long": "--expected_inventory",
+          "description": "JSON file listing FirmwareInventory AP names that must be present before the update runs",
+          "arguments": "<file>",
+          "argument_type": "string"
+        },
+        {
+          "short": "-d",
+          "long": "--details",
+          "description": "Show progress in table format"
+        },
+        {
+          "short": "-j",
+          "long": "--json",
+          "description": "JSON output. Only supported together with -b, and it always bypasses the confirmation prompt."
+        },
+        {
+          "short": "-t",
+          "long": "--timeout",
+          "description": "API request timeout in seconds",
+          "arguments": "<seconds>",
+          "argument_type": "integer"
+        },
+        {
+          "short": "-u",
+          "long": "--staged_update",
+          "description": "SPI staged update: write the package to the inactive slot without activating it"
+        },
+        {
+          "short": "-a",
+          "long": "--staged_activate_update",
+          "description": "SPI staged update followed by activation"
+        },
+        {
+          "short": "-k",
+          "long": "--skip_pre_flight_checks",
+          "description": "Skip pre-flight checks, including the check that refuses a second update while one is in progress"
+        }
+      ]
+    },
+    {
+      "name": "activate_fw",
+      "description": "Run an activation or power command on the target so staged firmware becomes the running version.",
+      "options": [
+        {
+          "short": "-c",
+          "long": "--cmd",
+          "description": "Activation command: PWR_STATUS, PWR_OFF, PWR_ON, PWR_CYCLE, RESET_COLD, RESET_WARM, NVUE_PWR_CYCLE, RF_AUX_PWR_CYCLE, RF_PWR_ON, RF_PWR_OFF, RF_PWR_CYCLE, RF_PWR_STATUS, RF_PWRSHELF_RESET, RF_PWRSHELF_RESET_FORCE",
+          "arguments": "<command>",
+          "argument_type": "string",
+          "required": true,
+          "example": "-c PWR_CYCLE"
+        }
+      ]
+    },
+    {
+      "name": "background_copy",
+      "description": "Copy the active firmware slot to the inactive slot so both slots match.",
+      "options": [
+        {
+          "short": "-s",
+          "long": "--special",
+          "description": "JSON file selecting the background copy target",
+          "arguments": "<file>",
+          "argument_type": "string"
+        },
+        {
+          "short": "-i",
+          "long": "--interactive",
+          "description": "Poll until the active and inactive slots match"
+        },
+        {
+          "short": "-t",
+          "long": "--timeout",
+          "description": "Maximum wait in seconds for interactive polling (default 600)",
+          "arguments": "<seconds>",
+          "argument_type": "integer"
+        },
+        {
+          "short": "-p",
+          "long": "--poll_interval",
+          "description": "Poll interval in seconds (default 20)",
+          "arguments": "<seconds>",
+          "argument_type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "force_update",
+      "description": "Enable, disable, or check the force update setting on the target. Force update bypasses the component comparison stamp, which is what allows a downgrade.",
+      "options": [
+        {
+          "short": "-j",
+          "long": "--json",
+          "description": "Show output in JSON"
+        }
+      ]
+    },
+    {
+      "name": "show_update_progress",
+      "description": "Show the progress of running update tasks created by a background update.",
+      "options": [
+        {
+          "short": "-i",
+          "long": "--id",
+          "description": "Task ids, space delimited",
+          "arguments": "<id> [<id> ...]",
+          "argument_type": "string",
+          "required": true,
+          "example": "-i 1"
+        },
+        {
+          "short": "-j",
+          "long": "--json",
+          "description": "Show output in JSON"
+        }
+      ]
+    },
+    {
+      "name": "perform_factory_reset",
+      "description": "Reset the target BMC to factory defaults.",
+      "options": []
+    },
+    {
+      "name": "make_upd_targets",
+      "description": "Create the update target JSON files for the connected system, for use with update_fw -s.",
+      "options": [
+        {
+          "short": "-o",
+          "long": "--outdir",
+          "description": "Directory to create the files in; defaults to the current working directory",
+          "arguments": "<dir>",
+          "argument_type": "string"
+        }
+      ]
+    },
+    {
+      "name": "flint_update",
+      "description": "Query or flash NIC and DPU firmware in band over the host OS SSH target.",
+      "options": [
+        {
+          "short": "-i",
+          "long": "--image",
+          "description": "Image file to flash and compare versions against",
+          "arguments": "<file>",
+          "argument_type": "string"
+        },
+        {
+          "short": "-d",
+          "long": "--device_type",
+          "description": "Device type, for example BlueField3 or ConnectX",
+          "arguments": "<type>",
+          "argument_type": "string"
+        },
+        {
+          "short": "-v",
+          "long": "--version",
+          "description": "Query the firmware version only, without flashing"
+        },
+        {
+          "short": "-j",
+          "long": "--json",
+          "description": "Show output in JSON"
+        },
+        {
+          "short": "-t",
+          "long": "--timeout",
+          "description": "OS command query timeout in seconds; the flash timeout is 20x this value (defaults: 60 for queries, 1200 for flash)",
+          "arguments": "<seconds>",
+          "argument_type": "integer"
+        }
+      ]
+    }
+  ],
+  "output_formats": {
+    "default": "Human-readable blocks. show_version prints System Model, Part number, Serial number, Packages and Connection Status, then a Firmware Devices table with AP Name, Sys Version, Pkg Version and Up-To-Date columns, and closes with Error Code. update_fw prints the target IP, the FW package list, the Redfish task object, the task id, then repeating TaskState / PercentComplete / TaskStatus blocks until completion.",
+    "json": "Structured JSON enabled with -j, available for show_version, update_fw (with -b), force_update and show_update_progress since nvfwupd 2.0.5. show_version returns a flat object; the others wrap the Redfish payload in Error, Error Code and Output keys."
+  },
+  "exit_codes": [
+    {
+      "code": 0,
+      "meaning": "Success - the command completed and the tool printed Error Code: 0"
+    },
+    {
+      "code": 1,
+      "meaning": "Error - bad arguments, unreachable or unauthenticated target, unsupported platform, or a failed update"
+    }
+  ],
+  "common_usage_patterns": [
+    {
+      "description": "Show the firmware currently installed on a system",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version",
+      "output_example": "System Model: DGXH100\nConnection Status: Successful\n\nFirmware Devices:\nAP Name        Sys Version    Pkg Version  Up-To-Date\n-------        -----------    -----------  ----------\nHostBMC_0      3.47.00        N/A          N/A",
+      "requires_root": false
+    },
+    {
+      "description": "Compare the installed firmware against a package before updating",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version -p nvfw_DGX_0005_250415.1.1.fwpkg",
+      "output_example": "AP Name        Sys Version    Pkg Version  Up-To-Date\n-------        -----------    -----------  ----------\nHostBMC_0      3.47.00        3.52.00      No\nHostBIOS_0     1.2.3          2.1.4        No",
+      "requires_root": false
+    },
+    {
+      "description": "Update the whole system bundle and wait for it to finish",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin update_fw -p nvfw_DGX_0005_250415.1.1.fwpkg -y",
+      "output_example": "Updating ip address: ip=192.168.0.100\nFW package: ['nvfw_DGX_0005_250415.1.1.fwpkg']\nFW update started, Task Id: 1\nWait for Firmware Update to Start...\nTaskState: Completed\nPercentComplete: 100\nTaskStatus: OK\nFirmware update successful!",
+      "requires_root": false
+    },
+    {
+      "description": "Update one tray only, using a special update JSON that names the Redfish targets",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin update_fw -p nvfw_DGX_0005_250415.1.1.fwpkg -y -s update_bmc.json",
+      "output_example": "FW update started, Task Id: 2\nFirmware update successful!",
+      "requires_root": false
+    },
+    {
+      "description": "Start an update in the background and poll it",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin update_fw -p nvfw_DGX_0005_250415.1.1.fwpkg -y -b",
+      "output_example": "FW update started, Task Id: 1",
+      "requires_root": false
+    },
+    {
+      "description": "Check the progress of a background update task",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_update_progress -i 1",
+      "output_example": "Task Info for Id: 1\n StartTime: 2026-11-29T01:10:01+00:00\n TaskState: Running\n PercentComplete: 35 TaskStatus: OK",
+      "requires_root": false
+    },
+    {
+      "description": "Activate staged firmware with a power cycle so it becomes the running version",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin activate_fw -c PWR_CYCLE",
+      "output_example": "Sending PWR_CYCLE to the target...\nFirmware activation successful!",
+      "requires_root": false
+    },
+    {
+      "description": "Show firmware that was written but is not running yet",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version -s",
+      "output_example": "AP Name        Sys Version    Staged Version  Up-To-Date\nHostBMC_0      3.47.00        3.52.00         No",
+      "requires_root": false
+    },
+    {
+      "description": "Check whether force update is enabled before attempting a downgrade",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin force_update status",
+      "output_example": "ForceUpdate: False",
+      "requires_root": false
+    },
+    {
+      "description": "Enable force update so a downgrade is accepted",
+      "command": "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin force_update enable",
+      "output_example": "ForceUpdate: True\nForce update enabled on the target.",
+      "requires_root": false
+    },
+    {
+      "description": "List the components a package can write, without touching a system",
+      "command": "nvfwupd show_pkg_content -p nvfw_DGX_0005_250415.1.1.fwpkg",
+      "output_example": "Firmware Devices in Package:\n  HostBMC_0\n  HostBIOS_0\n  HGX_FW_BMC_0",
+      "requires_root": false
+    },
+    {
+      "description": "Update several systems from a config file",
+      "command": "nvfwupd -c config.yaml update_fw -p nvfw_DGX_0005_250415.1.1.fwpkg -y",
+      "output_example": "Updating ip address: ip=1.1.1.1\nUpdating ip address: ip=2.2.2.2",
+      "requires_root": false
+    },
+    {
+      "description": "Show the tool version",
+      "command": "nvfwupd version",
+      "output_example": "nvfwupd version 2.1.3",
+      "requires_root": false
+    }
+  ],
+  "error_messages": [
+    {
+      "message": "Platform dgxhxxx not supported",
+      "meaning": "The tool could not auto-detect the platform behind the BMC",
+      "resolution": "Upgrade to nvfwupd 2.0.4 or later, which detects DGX platforms automatically, or add servertype=DGX to the -t target."
+    },
+    {
+      "message": "nvfwupd: error: the following arguments are required: -t/--target",
+      "meaning": "A system-facing command was run without a target",
+      "resolution": "Pass -t ip=<BMC IP> user=<id> password=<password> before the command name."
+    },
+    {
+      "message": "Connection Status: Failed",
+      "meaning": "The BMC did not answer, or the credentials were rejected",
+      "resolution": "Check that the BMC IP is reachable, that the account is valid, and that the BMC is not mid-reset. Since 2.1.3 cleartext HTTP is disabled by default; add allow_http=true to the target only for a trusted HTTP-only device."
+    },
+    {
+      "message": "Firmware update task is still in progress",
+      "meaning": "A second update was started while one was running; blocked since nvfwupd 2.1.0",
+      "resolution": "Poll the running task with show_update_progress -i <id> and wait for it, or pass -k to skip pre-flight checks."
+    },
+    {
+      "message": "The Component comparison stamp is lower than the firmware component comparison stamp in the FD",
+      "meaning": "The package is older than what is installed, so the BMC refused the write",
+      "resolution": "This is a downgrade. Enable force update (force_update enable) or pass a ForceUpdate JSON with -s, then retry."
+    }
+  ],
+  "interoperability": {
+    "related_commands": [
+      "ipmitool",
+      "mlxfwmanager",
+      "flint",
+      "mlxup",
+      "mlxfwreset",
+      "nvidia-smi",
+      "nvsm",
+      "bcm"
+    ],
+    "uses_library": ["redfish", "pldm"],
+    "notes": "nvfwupd owns the platform bundle: BMC, SBIOS, ERoT, CPLD, FPGA, GPU VBIOS, NVSwitch and PCIe retimers. NIC and DPU firmware is not in that bundle -- use mlxfwmanager, flint or mlxup for ConnectX and BlueField. ipmitool mc info shows the BMC version nvfwupd reports as HostBMC_0, and nvidia-smi -q shows the VBIOS version nvfwupd reports as HGX_FW_GPU_*. Because nvfwupd works out of band it can update a system whose host OS will not boot."
+  },
+  "permissions": {
+    "read_operations": "No root on the host running the tool. Requires valid BMC credentials with Redfish read access.",
+    "write_operations": "Requires BMC credentials with Redfish UpdateService write access. The host OS is not involved, so no host root is needed.",
+    "notes": "For in-band flint_update, the -o OS target account must be able to run flint, which requires root on that host."
+  },
+  "limitations": [
+    "Updates are staged: an AC cycle or an activation command is required before new firmware runs",
+    "Only one update task may run against a target at a time (enforced since 2.1.0)",
+    "NIC and DPU firmware is not part of the platform bundle",
+    "InfoROM and PSU firmware appear in the Redfish inventory but cannot be written out of band, so they always show N/A",
+    "Downgrades are refused unless force update is enabled",
+    "Cleartext HTTP targets are rejected by default since 2.1.3",
+    "The BMC is unreachable for a period during its own update"
+  ],
+  "state_interactions": {
+    "reads_from": [
+      {
+        "state_domain": "firmware_state",
+        "fields": [
+          "bmc_firmware_version",
+          "bios_version",
+          "vbios_version",
+          "nvswitch_firmware_version",
+          "erot_version",
+          "cpld_version"
+        ],
+        "description": "nvfwupd reads the Redfish FirmwareInventory of the target to report installed versions"
+      },
+      {
+        "state_domain": "bmc_state",
+        "fields": ["power_state", "bmc_reachable"],
+        "description": "Activation commands read and change the chassis power state"
+      }
+    ],
+    "writes_to": [
+      {
+        "state_domain": "firmware_state",
+        "fields": [
+          "bmc_firmware_version",
+          "bios_version",
+          "vbios_version",
+          "nvswitch_firmware_version"
+        ],
+        "description": "update_fw writes the package into the inactive slot and activate_fw promotes it to the running version",
+        "requires_flags": ["-p"],
+        "requires_privilege": "BMC Redfish write access"
+      },
+      {
+        "state_domain": "bmc_state",
+        "fields": ["power_state"],
+        "description": "activate_fw power commands change the chassis power state",
+        "requires_flags": ["-c"]
+      }
+    ],
+    "triggered_by": [
+      {
+        "state_change": "A firmware package is applied",
+        "effect": "The component appears in the staged slot; the running version is unchanged until activation"
+      },
+      {
+        "state_change": "The system is AC cycled or activate_fw runs a power cycle",
+        "effect": "Staged versions become the running versions reported by show_version and by ipmitool mc info"
+      },
+      {
+        "state_change": "A BMC update completes",
+        "effect": "The BMC reboots and is briefly unreachable to Redfish and IPMI"
+      }
+    ],
+    "consistent_with": [
+      {
+        "command": "ipmitool",
+        "shared_state": "BMC firmware version (HostBMC_0 is the version ipmitool mc info reports)"
+      },
+      {
+        "command": "nvidia-smi",
+        "shared_state": "GPU VBIOS version (HGX_FW_GPU_* matches nvidia-smi -q VBIOS Version)"
+      },
+      {
+        "command": "mlxfwmanager",
+        "shared_state": "NIC firmware version, which nvfwupd reports read-only and cannot update"
+      },
+      {
+        "command": "nvsm",
+        "shared_state": "Platform firmware inventory shown in nvsm show version"
+      }
+    ]
+  }
+}

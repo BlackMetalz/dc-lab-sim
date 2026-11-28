@@ -30,6 +30,7 @@ import { ContainerSimulator } from "@/simulators/containerSimulator";
 import { StorageSimulator } from "@/simulators/storageSimulator";
 import { BenchmarkSimulator } from "@/simulators/benchmarkSimulator";
 import { NvsmSimulator } from "@/simulators/nvsmSimulator";
+import { NvfwupdSimulator } from "@/simulators/nvfwupdSimulator";
 import { NvlinkAuditSimulator } from "@/simulators/nvlinkAuditSimulator";
 import { CmshSimulator } from "@/simulators/cmshSimulator";
 import { NvidiaBugReportSimulator } from "@/simulators/nvidiaBugReportSimulator";
@@ -59,6 +60,7 @@ const simulators = {
   storage: new StorageSimulator(),
   benchmark: new BenchmarkSimulator(),
   nvsm: new NvsmSimulator(),
+  nvfwupd: new NvfwupdSimulator(),
   nvlinkAudit: new NvlinkAuditSimulator(),
   cmsh: new CmshSimulator(),
   nvidiaBugReport: new NvidiaBugReportSimulator(),
@@ -207,6 +209,9 @@ function runCommand(command: string, nodeId: string = "dgx-00"): string {
   }
   if (baseCmd === "nvsm") {
     return simulators.nvsm.execute(parsed, context).output;
+  }
+  if (baseCmd === "nvfwupd") {
+    return simulators.nvfwupd.execute(parsed, context).output;
   }
   if (baseCmd === "nvlink-audit") {
     return simulators.nvlinkAudit.execute(parsed, context).output;
@@ -674,6 +679,10 @@ describe("Category 2: Command Output Consistency", () => {
       { name: "df -h", cmd: "df -h" },
       { name: "nvsm show", cmd: "nvsm show" },
       { name: "nvlink-audit", cmd: "nvlink-audit" },
+      {
+        name: "nvfwupd",
+        cmd: "nvfwupd -t ip=192.168.0.100 user=admin password=dgxadmin show_version",
+      },
     ];
 
     testCases.forEach(({ name, cmd }) => {
