@@ -7,7 +7,13 @@ const packageJson = JSON.parse(
   readFileSync(path.resolve(__dirname, "package.json"), "utf-8"),
 );
 
+// GitHub Pages serves a project site from /<repo>/, so asset URLs need that
+// prefix. The custom domain (www.dclabsim.com) serves from the root, so the
+// default stays "/" and only the Pages workflow overrides it.
+const base = process.env.VITE_BASE_PATH || "/";
+
 export default defineConfig({
+  base,
   plugins: [react()],
   define: {
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(packageJson.version),
