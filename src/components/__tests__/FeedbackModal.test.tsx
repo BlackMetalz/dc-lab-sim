@@ -34,6 +34,7 @@ vi.mock("../../hooks/useFocusTrap", () => ({
 }));
 
 import { FeedbackModal } from "../FeedbackModal";
+import { FORK_ISSUES_URL } from "@/constants/buildConfig";
 
 describe("FeedbackModal", () => {
   const defaultProps = {
@@ -137,20 +138,22 @@ describe("FeedbackModal", () => {
     expect(screen.getByRole("button", { name: /submit/i })).not.toBeDisabled();
   });
 
-  it("shows sign-in prompt when not logged in", () => {
+  it("points at the fork tracker instead of sign-in when auth is disabled", () => {
     render(<FeedbackModal {...defaultProps} isLoggedIn={false} />);
+    const notice = screen.getByTestId("feedback-fork-notice");
+    expect(notice).toHaveTextContent(/feedback form is disabled/i);
     expect(
-      screen.getByText(/please sign in to submit feedback/i),
-    ).toBeInTheDocument();
+      screen.getByRole("link", { name: /this fork's tracker/i }),
+    ).toHaveAttribute("href", FORK_ISSUES_URL);
     expect(screen.getByRole("textbox")).toBeDisabled();
   });
 
-  it("closes modal and triggers sign-in when sign-in button clicked", () => {
+  it("offers no sign-in button while auth is disabled", () => {
     render(<FeedbackModal {...defaultProps} isLoggedIn={false} />);
-    const signInBtn = screen.getByRole("button", { name: /sign in/i });
-    fireEvent.click(signInBtn);
-    expect(defaultProps.onClose).toHaveBeenCalled();
-    expect(defaultProps.onSignInClick).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /sign in/i }),
+    ).not.toBeInTheDocument();
+    expect(defaultProps.onSignInClick).not.toHaveBeenCalled();
   });
 
   it("calls onClose when backdrop is clicked", () => {

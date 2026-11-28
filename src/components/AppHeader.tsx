@@ -13,6 +13,8 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { UserMenu } from "./UserMenu";
+import { ForkNotice } from "./ForkNotice";
+import { AUTH_ENABLED } from "@/constants/buildConfig";
 import { FeedbackModal } from "./FeedbackModal";
 import type { ClusterConfig } from "../types/hardware";
 import type { SyncStatus } from "../hooks/useCloudSync";
@@ -160,13 +162,17 @@ export function AppHeader({
                     <span>Feedback</span>
                   </button>
                   <div data-tour="user-menu">
-                    <UserMenu
-                      isLoggedIn={isLoggedIn}
-                      syncStatus={syncStatus}
-                      userEmail={userEmail}
-                      openSignIn={triggerSignIn}
-                      onSignInOpened={() => setTriggerSignIn(false)}
-                    />
+                    {AUTH_ENABLED ? (
+                      <UserMenu
+                        isLoggedIn={isLoggedIn}
+                        syncStatus={syncStatus}
+                        userEmail={userEmail}
+                        openSignIn={triggerSignIn}
+                        onSignInOpened={() => setTriggerSignIn(false)}
+                      />
+                    ) : (
+                      <ForkNotice />
+                    )}
                   </div>
                 </div>
 

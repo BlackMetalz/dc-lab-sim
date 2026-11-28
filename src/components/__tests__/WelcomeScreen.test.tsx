@@ -165,8 +165,12 @@ describe("WelcomeScreen", () => {
   // Sign-up CTA
   // --------------------------------------------------------------------------
 
-  it("renders sign-up CTA", () => {
+  it("renders the fork notice instead of a sign-up CTA", () => {
     render(<WelcomeScreen onClose={onClose} />);
-    expect(screen.getByText(/sign up/i)).toBeInTheDocument();
+    expect(screen.getByText(/community fork/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/progress is saved in this browser only/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/sign up/i)).not.toBeInTheDocument();
   });
 });

@@ -49,9 +49,9 @@ export const SIMULATOR_TOUR_STEPS: TourStep[] = [
   },
   {
     selector: '[data-tour="user-menu"]',
-    title: "Account & Cloud Sync",
+    title: "About This Build",
     description:
-      "Sign in to save your progress to the cloud. Your simulation state, quiz scores, and learning data sync automatically across devices.",
+      "This is a community fork with no backend: there is no sign-in and no cloud sync. Your simulation state, quiz scores, and learning data are saved in this browser only. Open this panel for links to the original project.",
     placement: "bottom",
   },
   {

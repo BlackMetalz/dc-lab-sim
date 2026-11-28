@@ -28,6 +28,10 @@ vi.mock("../UserMenu", () => ({
   UserMenu: () => <div data-testid="user-menu">UserMenu</div>,
 }));
 
+vi.mock("../ForkNotice", () => ({
+  ForkNotice: () => <div data-testid="fork-notice">ForkNotice</div>,
+}));
+
 vi.mock("../FeedbackModal", () => ({
   FeedbackModal: () => null,
 }));
@@ -66,6 +70,12 @@ describe("AppHeader", () => {
   it("renders Tour button", () => {
     render(<AppHeader {...defaultProps} />);
     expect(screen.getByText("Tour")).toBeInTheDocument();
+  });
+
+  it("renders the fork notice in place of the account menu", () => {
+    render(<AppHeader {...defaultProps} />);
+    expect(screen.getByTestId("fork-notice")).toBeInTheDocument();
+    expect(screen.queryByTestId("user-menu")).not.toBeInTheDocument();
   });
 
   it("renders Feedback button in header", () => {

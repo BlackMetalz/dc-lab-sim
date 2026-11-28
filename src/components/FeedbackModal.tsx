@@ -3,6 +3,7 @@ import { X, MessageSquare, Send, Loader2 } from "lucide-react";
 import { generateClient } from "aws-amplify/data";
 import type { Schema } from "../../amplify/data/resource";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { AUTH_ENABLED, FORK_ISSUES_URL } from "@/constants/buildConfig";
 
 const client = generateClient<Schema>();
 
@@ -105,7 +106,28 @@ export function FeedbackModal({
 
         <div className="p-5 space-y-4">
           {/* Auth gate */}
-          {!isLoggedIn && (
+          {!isLoggedIn && !AUTH_ENABLED && (
+            <div
+              className="bg-gray-800 border border-gray-600 rounded-lg p-3 text-sm text-gray-300"
+              data-testid="feedback-fork-notice"
+            >
+              <p>
+                This fork has no backend, so the feedback form is disabled. Open
+                an issue on{" "}
+                <a
+                  href={FORK_ISSUES_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-nvidia-green hover:text-green-400 underline"
+                >
+                  this fork&apos;s tracker
+                </a>{" "}
+                instead — upstream cannot fix what only exists here.
+              </p>
+            </div>
+          )}
+
+          {!isLoggedIn && AUTH_ENABLED && (
             <div className="bg-gray-800 border border-gray-600 rounded-lg p-3 text-sm text-gray-300">
               <p>
                 Please sign in to submit feedback — accounts help us prevent

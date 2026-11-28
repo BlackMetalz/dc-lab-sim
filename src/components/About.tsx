@@ -1,6 +1,7 @@
 import {
   Rocket,
   Github,
+  GitFork,
   Bug,
   ChevronRight,
   GitPullRequest,
@@ -12,6 +13,12 @@ import {
   Lock,
   HelpCircle,
 } from "lucide-react";
+import {
+  FORK_ISSUES_URL,
+  FORK_REPO_URL,
+  UPSTREAM_REPO_URL,
+  UPSTREAM_SITE_URL,
+} from "@/constants/buildConfig";
 
 const CHANGELOG = [
   {
@@ -272,7 +279,9 @@ const CHANGELOG = [
   },
 ];
 
-const REPO_URL = "https://github.com/Seanbo5386/dc-lab-sim";
+// This build is a fork: issues and pull requests belong on the fork's own
+// tracker, since upstream does not carry these changes.
+const REPO_URL = FORK_REPO_URL;
 
 export function About() {
   return (
@@ -341,8 +350,13 @@ export function About() {
           </h3>
           <div className="bg-gray-800 rounded-lg p-5 space-y-4 text-sm">
             <p className="text-gray-300 leading-relaxed">
-              This project is open source. Contributions, bug reports, and
-              feature requests are welcome.
+              <span className="text-white font-medium">
+                You are running a community fork.
+              </span>{" "}
+              Everything you see here is built on the original open-source
+              project, with changes that exist only in this fork. Send bug
+              reports and feature requests here — the upstream maintainer has no
+              way to fix what was changed downstream.
             </p>
             <div className="space-y-3">
               <a
@@ -352,8 +366,58 @@ export function About() {
                 data-testid="github-link"
                 className="flex items-center gap-2 text-nvidia-green hover:text-green-400 transition-colors"
               >
+                <GitFork className="w-4 h-4" />
+                This fork&apos;s repository
+              </a>
+              <div className="flex items-start gap-2 text-gray-400">
+                <Bug className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>
+                  Found a bug in this build? Open an{" "}
+                  <a
+                    href={FORK_ISSUES_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-nvidia-green hover:text-green-400 transition-colors underline"
+                  >
+                    issue
+                  </a>{" "}
+                  on the fork, not upstream.
+                </span>
+              </div>
+              <div className="flex items-start gap-2 text-gray-400">
+                <GitPullRequest className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>
+                  Want to contribute? Fork this repo, create a branch, and
+                  submit a pull request.
+                </span>
+              </div>
+            </div>
+
+            <div className="border-t border-gray-700 pt-4 space-y-3">
+              <p className="text-gray-300 leading-relaxed">
+                Credit for the simulator itself belongs to the original project.
+                For the maintained build, accounts and cloud sync, go to the
+                source:
+              </p>
+              <a
+                href={UPSTREAM_SITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="upstream-site-link"
+                className="flex items-center gap-2 text-nvidia-green hover:text-green-400 transition-colors"
+              >
                 <ExternalLink className="w-4 h-4" />
-                GitHub Repository
+                dclabsim.com — the original project
+              </a>
+              <a
+                href={UPSTREAM_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="upstream-repo-link"
+                className="flex items-center gap-2 text-nvidia-green hover:text-green-400 transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" />
+                Upstream repository
               </a>
               <a
                 href="https://www.linkedin.com/in/sean-m-woods/"
@@ -362,30 +426,8 @@ export function About() {
                 className="flex items-center gap-2 text-nvidia-green hover:text-green-400 transition-colors"
               >
                 <Linkedin className="w-4 h-4" />
-                Sean Woods — Project Lead
+                Sean Woods — original project lead
               </a>
-              <div className="flex items-start gap-2 text-gray-400">
-                <Bug className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>
-                  Found a bug or have feedback? Open an{" "}
-                  <a
-                    href={`${REPO_URL}/issues`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-nvidia-green hover:text-green-400 transition-colors underline"
-                  >
-                    issue
-                  </a>{" "}
-                  on GitHub.
-                </span>
-              </div>
-              <div className="flex items-start gap-2 text-gray-400">
-                <GitPullRequest className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>
-                  Want to contribute? Fork the repo, create a branch, and submit
-                  a pull request.
-                </span>
-              </div>
             </div>
           </div>
         </section>

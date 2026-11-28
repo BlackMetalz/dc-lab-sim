@@ -11,6 +11,7 @@ vi.mock("lucide-react", () => {
   return {
     Rocket: mk("Rocket"),
     Github: mk("Github"),
+    GitFork: mk("GitFork"),
     Bug: mk("Bug"),
     GitPullRequest: mk("GitPullRequest"),
     Tag: mk("Tag"),
@@ -42,14 +43,26 @@ describe("About", () => {
     expect(screen.getByText("Contribute & Feedback")).toBeInTheDocument();
   });
 
-  it("shows a GitHub link with correct href and target", () => {
+  it("points the primary GitHub link at this fork, not upstream", () => {
     render(<About />);
     const link = screen.getByTestId("github-link");
     expect(link).toHaveAttribute(
       "href",
-      "https://github.com/Seanbo5386/dc-lab-sim",
+      "https://github.com/BlackMetalz/dc-lab-sim",
     );
     expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("still credits the original project with links to it", () => {
+    render(<About />);
+    expect(screen.getByTestId("upstream-site-link")).toHaveAttribute(
+      "href",
+      "https://www.dclabsim.com/",
+    );
+    expect(screen.getByTestId("upstream-repo-link")).toHaveAttribute(
+      "href",
+      "https://github.com/Seanbo5386/dc-lab-sim",
+    );
   });
 
   it("displays changelog versions v0.10.0 and v0.1.0", () => {
