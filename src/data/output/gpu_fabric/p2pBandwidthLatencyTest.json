@@ -2,7 +2,7 @@
   "command": "p2pBandwidthLatencyTest",
   "category": "gpu_fabric",
   "description": "CUDA sample that measures peer-to-peer bandwidth and latency between GPUs. Tests NVLink and PCIe peer access capabilities and performance. Essential for validating multi-GPU communication in DGX and HGX systems.",
-  "synopsis": "p2pBandwidthLatencyTest [options]",
+  "synopsis": "p2pBandwidthLatencyTest [--p2p_read]",
   "version_documented": "CUDA Samples 12.0+",
   "source_urls": [
     "https://github.com/NVIDIA/cuda-samples/tree/master/Samples/5_Domain_Specific/p2pBandwidthLatencyTest"
@@ -11,7 +11,16 @@
     "package": "cuda-samples",
     "notes": "Part of CUDA Samples. Build: cd /usr/local/cuda/samples/5_Domain_Specific/p2pBandwidthLatencyTest && make"
   },
-  "global_options": [],
+  "global_options": [
+    {
+      "long": "--help",
+      "description": "Display this help menu"
+    },
+    {
+      "long": "--p2p_read",
+      "description": "Also test P2P reads, adding the P2P Reads bandwidth and latency matrices"
+    }
+  ],
   "exit_codes": [
     {
       "code": 0,

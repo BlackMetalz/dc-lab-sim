@@ -13,6 +13,24 @@ import type { ParsedCommand } from "@/utils/commandParser";
 import type { GPU, DGXNode } from "@/types/hardware";
 import { getHardwareSpecs } from "@/data/hardwareSpecs";
 import type { SystemType } from "@/data/hardwareSpecs";
+import {
+  createNvbRunContext,
+  NVBANDWIDTH_USAGE,
+  NVBANDWIDTH_VERSION,
+  renderRun,
+  renderTestcaseList,
+} from "./nvbandwidthFormatters";
+import {
+  findTestcase,
+  findTestcasesByPrefix,
+  NVBANDWIDTH_TESTCASES,
+  type NvbTestcase,
+} from "./nvbandwidthTestcases";
+import {
+  createP2pRunContext,
+  P2P_USAGE,
+  renderP2pRun,
+} from "./p2pBandwidthFormatters";
 
 const ncclBaselineBandwidthGBs: Record<SystemType, number> = {
   "DGX-A100": 240,
@@ -248,17 +266,71 @@ export class BenchmarkSimulator extends BaseSimulator {
 
     this.registerCommand("nvbandwidth", this.handleNvbandwidth.bind(this), {
       name: "nvbandwidth",
-      description: "NVIDIA GPU memory bandwidth measurement tool",
-      usage: "nvbandwidth [--testcase <name>]",
+      description:
+        "Measure GPU interconnect and memory bandwidth across every device pair",
+      usage: "nvbandwidth [-t TEST...] [-p PREFIX] [-l] [options]",
       flags: [
         {
+          short: "l",
+          long: "list",
+          description: "List available testcases",
+          takesValue: false,
+        },
+        {
+          short: "t",
           long: "testcase",
-          description:
-            "Test case (host_to_device, device_to_host, device_to_device)",
+          description: "Testcase(s) to run (by name or index)",
           takesValue: true,
         },
+        {
+          short: "p",
+          long: "testcasePrefixes",
+          description: "Testcase(s) to run (by prefix)",
+          takesValue: true,
+        },
+        {
+          short: "b",
+          long: "bufferSize",
+          description: "Memcpy buffer size in MiB (default: 512)",
+          takesValue: true,
+        },
+        {
+          short: "i",
+          long: "testSamples",
+          description: "Iterations of the benchmark (default: 3)",
+          takesValue: true,
+        },
+        {
+          short: "m",
+          long: "useMean",
+          description: "Use mean instead of median for results",
+          takesValue: false,
+        },
+        {
+          short: "v",
+          long: "verbose",
+          description: "Verbose output",
+          takesValue: false,
+        },
+        {
+          short: "F",
+          long: "format",
+          description: "Output format: text, json, or perf (default: text)",
+          takesValue: true,
+        },
+        {
+          long: "version",
+          description: "Print nvbandwidth release version and exit",
+          takesValue: false,
+        },
       ],
-      examples: ["nvbandwidth", "nvbandwidth --testcase device_to_device"],
+      examples: [
+        "nvbandwidth",
+        "nvbandwidth -l",
+        "nvbandwidth -t device_to_device_memcpy_read_ce",
+        "nvbandwidth -p device_to_device",
+        "nvbandwidth -t host_to_device_memcpy_ce device_to_host_memcpy_ce",
+      ],
     });
 
     this.registerCommand(
@@ -266,10 +338,20 @@ export class BenchmarkSimulator extends BaseSimulator {
       this.handleP2pBandwidth.bind(this),
       {
         name: "p2pBandwidthLatencyTest",
-        description: "CUDA P2P bandwidth and latency test between GPU pairs",
-        usage: "p2pBandwidthLatencyTest",
-        flags: [],
-        examples: ["p2pBandwidthLatencyTest"],
+        description:
+          "CUDA sample reporting bandwidth and latency for every GPU pair, with and without P2P",
+        usage: "p2pBandwidthLatencyTest [--p2p_read]",
+        flags: [
+          {
+            long: "p2p_read",
+            description: "Also test P2P reads, in addition to P2P writes",
+            takesValue: false,
+          },
+        ],
+        examples: [
+          "p2pBandwidthLatencyTest",
+          "p2pBandwidthLatencyTest --p2p_read",
+        ],
       },
     );
 
@@ -334,7 +416,12 @@ export class BenchmarkSimulator extends BaseSimulator {
 
   execute(parsed: ParsedCommand, context: CommandContext): CommandResult {
     parsed = this.parseWithSchema(parsed.raw);
-    if (this.hasAnyFlag(parsed, ["version", "v"])) {
+    // nvbandwidth owns both of these: --version prints its own release string,
+    // and -v is its verbose flag rather than a version request.
+    if (
+      this.hasAnyFlag(parsed, ["version", "v"]) &&
+      parsed.baseCommand !== "nvbandwidth"
+    ) {
       return this.handleVersion();
     }
     if (
@@ -1065,128 +1152,116 @@ ${efficiency < 0.8 ? "\n\x1b[33mNote: Efficiency below 80% may indicate:\n  - Su
     return this.createSuccess(output);
   }
 
+  /**
+   * nvbandwidth - NVIDIA GPU interconnect and memory bandwidth measurement.
+   *
+   * Testcase selection, matrix layout and the Running/Waived status words
+   * follow NVIDIA/nvbandwidth; see nvbandwidthFormatters for the details.
+   */
   private handleNvbandwidth(
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
     if (this.hasAnyFlag(parsed, ["help", "h"])) {
-      return this.createSuccess(
-        "Usage: nvbandwidth [options]\n" +
-          "Options:\n" +
-          "  -h, --help           Print this help message\n" +
-          "  --testcase <name>    Run specific testcase",
+      return this.createSuccess(NVBANDWIDTH_USAGE.join("\n"));
+    }
+
+    if (parsed.flags.has("version")) {
+      return this.createSuccess(`nvbandwidth Version: ${NVBANDWIDTH_VERSION}`);
+    }
+
+    if (this.hasAnyFlag(parsed, ["list", "l"])) {
+      return this.createSuccess(renderTestcaseList());
+    }
+
+    const format = this.getFlagString(parsed, ["F", "format"], "text");
+    if (format !== "text") {
+      return this.createError(
+        `Simulated nvbandwidth supports --format text only (got "${format}").`,
       );
+    }
+
+    for (const [flag, label] of [
+      ["bufferSize", "buffer size"],
+      ["b", "buffer size"],
+      ["testSamples", "sample count"],
+      ["i", "sample count"],
+    ] as const) {
+      const raw = parsed.flags.get(flag);
+      if (typeof raw === "string") {
+        const validation = this.validatePositiveInt(raw, label);
+        if (!validation.valid) {
+          return this.createError(validation.error!);
+        }
+      }
     }
 
     const node = this.getNode(context);
     if (!node) {
       return this.createError("No node selected");
     }
-
     if (!node.gpus || node.gpus.length === 0) {
       return this.createError("No GPUs found on this node");
     }
 
-    const testcase =
-      typeof parsed.flags.get("testcase") === "string"
-        ? parsed.flags.get("testcase")
-        : "device_to_device";
+    // -t/--testcase takes one or more names or indices; extra selectors land in
+    // the positional arguments. -p/--testcasePrefixes selects by name prefix.
+    const selectors = [
+      this.getFlagString(parsed, ["t", "testcase"]),
+      ...parsed.positionalArgs,
+    ].filter((value) => value.length > 0);
+    const prefix = this.getFlagString(parsed, ["p", "testcasePrefixes"]);
 
-    const gpuName = node.gpus[0]?.name || "NVIDIA A100-SXM4-80GB";
-    const bwSpecs = getHardwareSpecs(node.systemType || "DGX-A100");
-    const hbmBwGBs = Math.round(bwSpecs.gpu.memoryBandwidthTBs * 1000);
+    let selected: NvbTestcase[];
+    if (selectors.length > 0) {
+      selected = [];
+      for (const selector of selectors) {
+        const testcase = findTestcase(selector);
+        if (!testcase) {
+          return this.createError(`ERROR ${selector}: Testcase not found.`);
+        }
+        selected.push(testcase);
+      }
+    } else if (prefix) {
+      selected = findTestcasesByPrefix([prefix]);
+      if (selected.length === 0) {
+        return this.createError(`ERROR ${prefix}: Testcase not found.`);
+      }
+    } else {
+      selected = NVBANDWIDTH_TESTCASES;
+    }
 
-    const lines = [
-      `nvbandwidth Version: 0.4`,
-      `Built from revision: v0.4`,
-      ``,
-      `NOTE: This tool reports PEAK bandwidth, not sustained.`,
-      ``,
-      `Running ${testcase}...`,
-      ``,
-      `Device ${gpuName}:`,
-      `  memcpy CE GPU${testcase === "device_to_host" ? "->Host" : testcase === "host_to_device" ? "Host->GPU" : "->GPU"}:`,
-      `    Bandwidth (GB/s): ${(hbmBwGBs * 0.92).toFixed(2)}`,
-      ``,
-      `Summary:`,
-      `  Peak bandwidth: ${(hbmBwGBs * 0.92).toFixed(2)} GB/s`,
-      `  HBM theoretical: ${hbmBwGBs} GB/s`,
-      `  Efficiency: ${(0.92 * 100).toFixed(1)}%`,
-    ];
-
-    return this.createSuccess(lines.join("\n"));
+    return this.createSuccess(renderRun(createNvbRunContext(node), selected));
   }
 
+  /**
+   * p2pBandwidthLatencyTest - CUDA sample measuring bandwidth and latency
+   * between every pair of GPUs, with and without P2P.
+   *
+   * Output geometry follows the sample's own printf formats; see
+   * p2pBandwidthFormatters.
+   */
   private handleP2pBandwidth(
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
     if (this.hasAnyFlag(parsed, ["help", "h"])) {
-      return this.createSuccess(
-        "Usage: p2pBandwidthLatencyTest [options]\n" +
-          "Options:\n" +
-          "  -h, --help           Print this help message",
-      );
+      return this.createSuccess(P2P_USAGE.join("\n"));
     }
 
     const node = this.getNode(context);
     if (!node) {
       return this.createError("No node selected");
     }
-
     if (!node.gpus || node.gpus.length === 0) {
       return this.createError("No GPUs found on this node");
     }
 
-    const gpuCount = Math.min(node.gpus.length, 8);
-    const gpuName = node.gpus[0]?.name || "NVIDIA A100-SXM4-80GB";
-
-    const lines = [
-      `[P2P (Peer-to-Peer) GPU Bandwidth Latency Test]`,
-      ``,
-      `Device count: ${gpuCount}`,
-      ``,
-    ];
-
-    for (let i = 0; i < gpuCount; i++) {
-      lines.push(`Device ${i}: ${gpuName}`);
-    }
-
-    lines.push(``);
-    lines.push(`Unidirectional P2P=Enabled Bandwidth (GB/s)`);
-
-    const header =
-      `   D\\D` +
-      Array.from({ length: gpuCount }, (_, i) => `     ${i}`).join("");
-    lines.push(header);
-
-    for (let i = 0; i < gpuCount; i++) {
-      let row = `     ${i}`;
-      for (let j = 0; j < gpuCount; j++) {
-        const bw = i === j ? 1555.2 : 252.3 + (i + j) * 0.5;
-        row += `  ${bw.toFixed(1).padStart(5)}`;
-      }
-      lines.push(row);
-    }
-
-    lines.push(``);
-    lines.push(`P2P=Enabled Latency (us)`);
-
-    const latHeader =
-      `   D\\D` +
-      Array.from({ length: gpuCount }, (_, i) => `     ${i}`).join("");
-    lines.push(latHeader);
-
-    for (let i = 0; i < gpuCount; i++) {
-      let row = `     ${i}`;
-      for (let j = 0; j < gpuCount; j++) {
-        const lat = i === j ? 1.02 : 2.15 + (Math.abs(i - j) - 1) * 0.1;
-        row += `  ${lat.toFixed(2).padStart(5)}`;
-      }
-      lines.push(row);
-    }
-
-    return this.createSuccess(lines.join("\n"));
+    return this.createSuccess(
+      renderP2pRun(createP2pRunContext(node), {
+        p2pRead: parsed.flags.has("p2p_read"),
+      }),
+    );
   }
 
   private getNode(context: CommandContext): DGXNode | undefined {

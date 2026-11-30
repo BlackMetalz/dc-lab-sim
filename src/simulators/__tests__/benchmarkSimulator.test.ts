@@ -3,9 +3,107 @@ import { BenchmarkSimulator } from "../benchmarkSimulator";
 import { parse } from "@/utils/commandParser";
 import type { CommandContext } from "@/types/commands";
 import { useSimulationStore } from "@/store/simulationStore";
+import { createDGXNode } from "@/utils/clusterFactory";
+import type { SystemType } from "@/data/hardwareSpecs";
+import type { DGXNode } from "@/types/hardware";
 
 // Mock the store
 vi.mock("@/store/simulationStore");
+
+// ---------------------------------------------------------------------------
+// Interconnect benchmark helpers
+// ---------------------------------------------------------------------------
+
+interface MockClusterOptions {
+  systemType?: SystemType;
+  gpuCount?: number;
+  /** GPUs whose every NVLink is down, so they lose peer access entirely. */
+  downLinks?: number[];
+  /** A GPU with only some of its NVLinks down, so it degrades but stays up. */
+  degradedLinks?: { gpu: number; down: number };
+}
+
+/**
+ * Point the mocked store at a freshly built node, so NVLink state is populated
+ * and can be degraded per GPU.
+ */
+function mockCluster(options: MockClusterOptions = {}): DGXNode {
+  const {
+    systemType = "DGX-H100",
+    gpuCount = 2,
+    downLinks = [],
+    degradedLinks,
+  } = options;
+
+  const node = createDGXNode(0, systemType);
+  node.gpus = node.gpus.slice(0, gpuCount);
+
+  for (const index of downLinks) {
+    const gpu = node.gpus[index];
+    if (gpu) {
+      gpu.nvlinks = gpu.nvlinks.map((link) => ({
+        ...link,
+        status: "Down" as const,
+      }));
+    }
+  }
+
+  if (degradedLinks) {
+    const gpu = node.gpus[degradedLinks.gpu];
+    if (gpu) {
+      gpu.nvlinks = gpu.nvlinks.map((link, index) =>
+        index < degradedLinks.down
+          ? { ...link, status: "Down" as const }
+          : link,
+      );
+    }
+  }
+
+  vi.mocked(useSimulationStore.getState).mockReturnValue({
+    cluster: { nodes: [node] },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any);
+
+  return node;
+}
+
+/** Matrix data rows, with N/A cells as null. Header rows hold bare integers. */
+function matrixRows(output: string): (number | null)[][] {
+  return output
+    .split("\n")
+    .filter((line) => /^\s*\d+\s+(N\/A|\d+\.\d\d)/.test(line))
+    .map((line) =>
+      line
+        .trim()
+        .split(/\s+/)
+        .slice(1)
+        .map((cell) => (cell === "N/A" ? null : Number(cell))),
+    );
+}
+
+/** Every measured value in a single-matrix output. */
+function extractNumbers(output: string): number[] {
+  return matrixRows(output)
+    .flat()
+    .filter((value): value is number => value !== null);
+}
+
+/**
+ * Rows of the one matrix that follows `title`. Stops at the first line that is
+ * not a data row, so a latency matrix yields its GPU section only.
+ */
+function bandwidthMatrixRows(output: string, title: string): number[][] {
+  const lines = output.slice(output.indexOf(title)).split("\n").slice(1);
+  const rows: number[][] = [];
+  for (const line of lines) {
+    if (/^\s*\d+\s+\d+\.\d\d/.test(line)) {
+      rows.push(line.trim().split(/\s+/).slice(1).map(Number));
+    } else if (rows.length > 0) {
+      break;
+    }
+  }
+  return rows;
+}
 
 describe("BenchmarkSimulator", () => {
   let simulator: BenchmarkSimulator;
@@ -548,74 +646,273 @@ describe("BenchmarkSimulator", () => {
     });
   });
 
-  describe("nvbandwidth and p2pBandwidthLatencyTest (PR #77)", () => {
-    it("nvbandwidth should default to device_to_device", () => {
-      const result = simulator.execute(parse("nvbandwidth"), context);
+  describe("nvbandwidth", () => {
+    it("--help prints the upstream usage block and runs nothing", () => {
+      const result = simulator.execute(parse("nvbandwidth --help"), context);
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("nvbandwidth Version: 0.4");
-      expect(result.output).toContain("Running device_to_device...");
-      expect(result.output).toContain("Peak bandwidth:");
+      expect(result.output).toContain("Usage: nvbandwidth [options]");
+      expect(result.output).toContain("-l, --list");
+      expect(result.output).not.toContain("Running");
     });
 
-    it("nvbandwidth should honor --testcase host_to_device", () => {
+    it("--version prints the release string and runs nothing", () => {
+      const result = simulator.execute(parse("nvbandwidth --version"), context);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("nvbandwidth Version:");
+      expect(result.output).not.toContain("Running");
+    });
+
+    it("--list numbers every testcase so -t can select it by index", () => {
+      const result = simulator.execute(parse("nvbandwidth --list"), context);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Index, Name:");
+      expect(result.output).toContain("0, host_to_device_memcpy_ce:");
+      expect(result.output).toContain("4, device_to_device_memcpy_read_ce:");
+      expect(result.output).toContain("device_local_copy:");
+    });
+
+    it("renders a device-to-device matrix with upstream's label and geometry", () => {
       const result = simulator.execute(
-        parse("nvbandwidth --testcase host_to_device"),
+        parse("nvbandwidth -t device_to_device_memcpy_write_ce"),
         context,
       );
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("Running host_to_device...");
-      expect(result.output).toContain("Host->GPU");
+      expect(result.output).toContain(
+        "Running device_to_device_memcpy_write_ce.",
+      );
+      // A write test reports GPU(row) <- GPU(column).
+      expect(result.output).toContain(
+        "memcpy CE GPU(row) <- GPU(column) bandwidth (GB/s)",
+      );
+      // Upstream skips peer == src, leaving the diagonal unset and printed N/A.
+      expect(result.output).toContain("N/A");
+      expect(result.output).toContain("SUM device_to_device_memcpy_write_ce ");
+      expect(result.output).toContain(
+        "COEFFICIENT_OF_VARIATION device_to_device_memcpy_write_ce ",
+      );
     });
 
-    it("nvbandwidth --help should print usage and not run a test", () => {
-      const result = simulator.execute(parse("nvbandwidth --help"), context);
+    it("reports a read test as GPU(row) -> GPU(column)", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_ce"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "memcpy CE GPU(row) -> GPU(column) bandwidth (GB/s)",
+      );
+    });
+
+    it("selects a testcase by its --list index", () => {
+      const result = simulator.execute(parse("nvbandwidth -t 0"), context);
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("Usage: nvbandwidth");
-      expect(result.output).not.toContain("Running");
+      expect(result.output).toContain("Running host_to_device_memcpy_ce.");
+      expect(result.output).toContain(
+        "memcpy CE CPU(row) -> GPU(column) bandwidth (GB/s)",
+      );
     });
 
-    it("nvbandwidth should report H100's real 3.35 TB/s HBM ceiling, not the A100 value", () => {
-      const result = simulator.execute(parse("nvbandwidth"), context);
+    it("runs every testcase matching -p", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth -p device_local"),
+        context,
+      );
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("HBM theoretical: 3350 GB/s");
+      expect(result.output).toContain("Running device_local_copy.");
+      expect(result.output).toContain("Running device_local_read_sm.");
+      expect(result.output).toContain(
+        "memcpy SM local GPU(column) read-only bandwidth (GB/s)",
+      );
     });
 
-    it("nvbandwidth should error when the node has no GPUs", () => {
-      vi.mocked(useSimulationStore.getState).mockReturnValueOnce({
-        cluster: {
-          nodes: [{ id: "dgx-00", systemType: "DGX-H100", gpus: [] }],
-        },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any);
+    it("rejects an unknown testcase name", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth -t not_a_testcase"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("not_a_testcase");
+    });
+
+    it("rejects an output format it cannot produce", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth --format json"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("--format text only");
+    });
+
+    it("rejects a non-numeric sample count", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth --testSamples abc"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(1);
+    });
+
+    it("scales host bandwidth to the node's PCIe generation", () => {
+      // The fixture is a DGX-H100, so the host link is PCIe Gen5 x16 and
+      // host-to-device lands near the 55.63 GB/s measured in NVIDIA's
+      // nvbandwidth sample output, not the Gen4 figure of ~26 GB/s.
+      const result = simulator.execute(
+        parse("nvbandwidth -t host_to_device_memcpy_ce"),
+        context,
+      );
+
+      const values = extractNumbers(result.output);
+      expect(values.length).toBeGreaterThan(0);
+      values.forEach((value) => {
+        expect(value).toBeGreaterThan(54);
+        expect(value).toBeLessThan(57);
+      });
+    });
+
+    it("scales peer bandwidth to the node's NVLink generation", () => {
+      // H100 NVLink 4.0: 900 GB/s bidirectional, so 450 GB/s one-way aggregate,
+      // of which a single pair reaches ~88.5% per NVIDIA's published sample.
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_ce"),
+        context,
+      );
+
+      const values = extractNumbers(result.output);
+      expect(values.length).toBeGreaterThan(0);
+      values.forEach((value) => {
+        expect(value).toBeGreaterThan(390);
+        expect(value).toBeLessThan(406);
+      });
+    });
+
+    it("emits three matrices for a bidirectional testcase, with Total as the sum", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_bidirectional_memcpy_read_ce"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "memcpy CE GPU(row) <-> GPU(column) Read1 bandwidth (GB/s)",
+      );
+      expect(result.output).toContain(
+        "memcpy CE GPU(row) <-> GPU(column) Read2 bandwidth (GB/s)",
+      );
+      expect(result.output).toContain(
+        "memcpy CE GPU(row) <-> GPU(column) Total bandwidth (GB/s)",
+      );
+
+      const sums = [...result.output.matchAll(/^SUM \S+ ([\d.]+)$/gm)].map(
+        (m) => Number(m[1]),
+      );
+      expect(sums).toHaveLength(3);
+      expect(sums[2]).toBeCloseTo(sums[0] + sums[1], 1);
+    });
+
+    it("runs TMA testcases on Hopper", () => {
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_tma"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "Running device_to_device_memcpy_read_tma.",
+      );
+      expect(result.output).not.toContain("Waived");
+    });
+
+    it("waives TMA testcases on Ampere, quoting the compute capability", () => {
+      mockCluster({ systemType: "DGX-A100" });
+
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_tma"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "Waived device_to_device_memcpy_read_tma: TMA requires compute capability 9.0+ (Hopper or later), device 0 has 8.x",
+      );
+    });
+
+    it("waives peer testcases on a single-GPU node", () => {
+      mockCluster({ gpuCount: 1 });
+
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_ce"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "Waived device_to_device_memcpy_read_ce: requires at least 2 GPUs",
+      );
+    });
+
+    it("waives peer testcases when every NVLink is down", () => {
+      mockCluster({ downLinks: [0, 1] });
+
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_ce"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "Waived device_to_device_memcpy_read_ce: no accessible peer GPU pairs (P2P not supported between any devices)",
+      );
+    });
+
+    it("reports N/A for a pair that lost its NVLinks, not a bandwidth figure", () => {
+      mockCluster({ gpuCount: 3, downLinks: [2] });
+
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_ce"),
+        context,
+      );
+
+      expect(result.output).toContain(
+        "Running device_to_device_memcpy_read_ce.",
+      );
+      // GPU 2 is unreachable, so its whole row and column read N/A, leaving
+      // only the 0<->1 pair measured.
+      const rows = matrixRows(result.output);
+      expect(rows).toHaveLength(3);
+      expect(rows[2].every((cell) => cell === null)).toBe(true);
+      expect(rows[0][2]).toBeNull();
+      expect(rows[0][1]).not.toBeNull();
+    });
+
+    it("halves peer bandwidth when half of a GPU's NVLinks are down", () => {
+      mockCluster({ degradedLinks: { gpu: 1, down: 9 } });
+
+      const result = simulator.execute(
+        parse("nvbandwidth -t device_to_device_memcpy_read_ce"),
+        context,
+      );
+
+      const rows = matrixRows(result.output);
+      // 9 of 18 links left on GPU 1, so the 0<->1 pair reports about half.
+      expect(rows[0][1]).toBeGreaterThan(190);
+      expect(rows[0][1]).toBeLessThan(210);
+    });
+
+    it("errors when the node has no GPUs", () => {
+      mockCluster({ gpuCount: 0 });
 
       const result = simulator.execute(parse("nvbandwidth"), context);
 
       expect(result.exitCode).toBe(1);
       expect(result.output).toContain("No GPUs found on this node");
     });
+  });
 
-    it("p2pBandwidthLatencyTest should print a bandwidth and latency matrix", () => {
-      const result = simulator.execute(
-        parse("p2pBandwidthLatencyTest"),
-        context,
-      );
-
-      expect(result.exitCode).toBe(0);
-      expect(result.output).toContain(
-        "P2P (Peer-to-Peer) GPU Bandwidth Latency Test",
-      );
-      expect(result.output).toContain("Device count: 2");
-      expect(result.output).toContain(
-        "Unidirectional P2P=Enabled Bandwidth (GB/s)",
-      );
-      expect(result.output).toContain("P2P=Enabled Latency (us)");
-    });
-
-    it("p2pBandwidthLatencyTest --help should print usage and not run a test", () => {
+  describe("p2pBandwidthLatencyTest", () => {
+    it("--help prints usage and runs nothing", () => {
       const result = simulator.execute(
         parse("p2pBandwidthLatencyTest --help"),
         context,
@@ -623,16 +920,145 @@ describe("BenchmarkSimulator", () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.output).toContain("Usage: p2pBandwidthLatencyTest");
-      expect(result.output).not.toContain("Device count");
+      expect(result.output).not.toContain("P2P Connectivity Matrix");
     });
 
-    it("p2pBandwidthLatencyTest should error when the node has no GPUs", () => {
-      vi.mocked(useSimulationStore.getState).mockReturnValueOnce({
-        cluster: {
-          nodes: [{ id: "dgx-00", systemType: "DGX-H100", gpus: [] }],
-        },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any);
+    it("prints every block the CUDA sample prints, in order", () => {
+      const result = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(0);
+      const expectedOrder = [
+        "[P2P (Peer-to-Peer) GPU Bandwidth Latency Test]",
+        "Device: 0, ",
+        "Device=0 CAN Access Peer Device=1",
+        "***NOTE: In case a device doesn't have P2P access to other one",
+        "P2P Connectivity Matrix",
+        "Unidirectional P2P=Disabled Bandwidth Matrix (GB/s)",
+        "Unidirectional P2P=Enabled Bandwidth (P2P Writes) Matrix (GB/s)",
+        "Bidirectional P2P=Disabled Bandwidth Matrix (GB/s)",
+        "Bidirectional P2P=Enabled Bandwidth Matrix (GB/s)",
+        "P2P=Disabled Latency Matrix (us)",
+        "P2P=Enabled Latency (P2P Writes) Matrix (us)",
+        "NOTE: The CUDA Samples are not meant for performance measurements.",
+      ];
+
+      let cursor = -1;
+      for (const marker of expectedOrder) {
+        const index = result.output.indexOf(marker, cursor + 1);
+        expect(index, `missing or out of order: ${marker}`).toBeGreaterThan(
+          cursor,
+        );
+        cursor = index;
+      }
+    });
+
+    it("prints a GPU and a CPU section in each latency matrix", () => {
+      const result = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+
+      expect(result.output).toContain("   GPU     0      1 ");
+      expect(result.output).toContain("   CPU     0      1 ");
+    });
+
+    it("omits the P2P read matrices unless --p2p_read is given", () => {
+      const withoutFlag = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+      const withFlag = simulator.execute(
+        parse("p2pBandwidthLatencyTest --p2p_read"),
+        context,
+      );
+
+      expect(withoutFlag.output).not.toContain("(P2P Reads)");
+      expect(withFlag.output).toContain(
+        "Unidirectional P2P=Enabled Bandwidth (P2P Reads) Matrix (GB/s)",
+      );
+      expect(withFlag.output).toContain(
+        "P2P=Enabled Latency (P2P Reads) Matrix (us)",
+      );
+    });
+
+    it("derives the device-local diagonal from the node's HBM bandwidth", () => {
+      // DGX-H100: 3.35 TB/s HBM3, so the self-copy figure is ~2546 GB/s, well
+      // above the A100 value this simulator used to hardcode.
+      const result = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+
+      const diagonal = bandwidthMatrixRows(
+        result.output,
+        "Unidirectional P2P=Disabled Bandwidth Matrix (GB/s)",
+      )[0][0];
+      expect(diagonal).toBeGreaterThan(2500);
+      expect(diagonal).toBeLessThan(2600);
+    });
+
+    it("drops to the host-staged fallback when a GPU loses every NVLink", () => {
+      mockCluster({ gpuCount: 3, downLinks: [2] });
+
+      const result = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+
+      expect(result.output).toContain("Device=0 CANNOT Access Peer Device=2");
+      expect(result.output).toContain("Device=0 CAN Access Peer Device=1");
+
+      const enabled = bandwidthMatrixRows(
+        result.output,
+        "Unidirectional P2P=Enabled Bandwidth (P2P Writes) Matrix (GB/s)",
+      );
+      // GPU 1 is still on NVLink; GPU 2 falls back to a staged host copy.
+      expect(enabled[0][1]).toBeGreaterThan(300);
+      expect(enabled[0][2]).toBeLessThan(60);
+    });
+
+    it("marks a GPU that lost every NVLink as unreachable in the connectivity matrix", () => {
+      mockCluster({ gpuCount: 3, downLinks: [2] });
+
+      const result = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+
+      const connectivity = result.output
+        .slice(result.output.indexOf("P2P Connectivity Matrix"))
+        .split("\n")
+        .slice(2, 5)
+        .map((line) => line.split("\t")[1].trim().split(/\s+/).map(Number));
+
+      // Diagonal is reported as 1 unconditionally by the sample.
+      expect(connectivity[0]).toEqual([1, 1, 0]);
+      expect(connectivity[2]).toEqual([0, 0, 1]);
+    });
+
+    it("raises peer latency to the no-P2P range when NVLinks are down", () => {
+      mockCluster({ gpuCount: 3, downLinks: [2] });
+
+      const result = simulator.execute(
+        parse("p2pBandwidthLatencyTest"),
+        context,
+      );
+
+      const latency = bandwidthMatrixRows(
+        result.output,
+        "P2P=Enabled Latency (P2P Writes) Matrix (us)",
+      );
+      // NVLink peer latency stays at a few microseconds; a host-staged copy is
+      // an order of magnitude slower.
+      expect(latency[0][1]).toBeLessThan(5);
+      expect(latency[0][2]).toBeGreaterThan(20);
+    });
+
+    it("errors when the node has no GPUs", () => {
+      mockCluster({ gpuCount: 0 });
 
       const result = simulator.execute(
         parse("p2pBandwidthLatencyTest"),

@@ -3,7 +3,7 @@
   "category": "gpu_fabric",
   "description": "NVIDIA bandwidth measurement tool for testing GPU-to-GPU and GPU-to-Host memory bandwidth via NVLink, PCIe, and other interconnects. Provides detailed bandwidth measurements for various memory copy operations including peer-to-peer transfers.",
   "synopsis": "nvbandwidth [options]",
-  "version_documented": "nvbandwidth 0.2+",
+  "version_documented": "nvbandwidth 0.4+",
   "source_urls": ["https://github.com/NVIDIA/nvbandwidth"],
   "installation": {
     "package": "nvbandwidth",
@@ -11,54 +11,97 @@
   },
   "global_options": [
     {
+      "short": "-h",
+      "long": "--help",
+      "description": "Shows help message and exits"
+    },
+    {
+      "long": "--version",
+      "description": "Print nvbandwidth release version and exit"
+    },
+    {
+      "short": "-b",
+      "long": "--bufferSize",
+      "description": "Memcpy buffer size in MiB",
+      "arguments": "<size>",
+      "argument_type": "integer",
+      "default": "512"
+    },
+    {
       "short": "-l",
       "long": "--list",
-      "description": "List all available tests"
+      "description": "List available testcases"
     },
     {
       "short": "-t",
       "long": "--testcase",
-      "description": "Run specific test case(s)",
-      "arguments": "<test_id>",
+      "description": "Testcase(s) to run (by name or index)",
+      "arguments": "<test>",
       "argument_type": "string",
-      "example": "-t 1,2,3"
+      "example": "-t device_to_device_memcpy_read_ce"
     },
     {
-      "short": "-d",
-      "long": "--device",
-      "description": "Specify GPU devices to test",
-      "arguments": "<device_list>",
+      "short": "-p",
+      "long": "--testcasePrefixes",
+      "description": "Testcase(s) to run (by prefix)",
+      "arguments": "<prefix>",
       "argument_type": "string",
-      "example": "-d 0,1"
+      "example": "-p device_to_device"
+    },
+    {
+      "short": "-v",
+      "long": "--verbose",
+      "description": "Verbose output"
     },
     {
       "short": "-s",
-      "long": "--size",
-      "description": "Buffer size in bytes",
-      "arguments": "<size>",
-      "argument_type": "integer",
-      "default": "64MB"
+      "long": "--skipVerification",
+      "description": "Skips data verification after copy"
     },
     {
-      "short": "-n",
-      "long": "--iterations",
-      "description": "Number of iterations",
+      "short": "-d",
+      "long": "--disableAffinity",
+      "description": "Disable automatic CPU affinity control"
+    },
+    {
+      "short": "-i",
+      "long": "--testSamples",
+      "description": "Iterations of the benchmark",
       "arguments": "<num>",
       "argument_type": "integer",
-      "default": "20"
+      "default": "3"
     },
     {
-      "long": "--csv",
-      "description": "Output in CSV format"
+      "short": "-P",
+      "long": "--targetNumPairs",
+      "description": "Target pairs for multinode tests",
+      "arguments": "<num>",
+      "argument_type": "integer",
+      "default": "-1"
     },
     {
-      "long": "--json",
-      "description": "Output in JSON format"
+      "short": "-m",
+      "long": "--useMean",
+      "description": "Use mean instead of median for results"
     },
     {
-      "short": "-h",
-      "long": "--help",
-      "description": "Display help"
+      "short": "-H",
+      "long": "--useHugePages",
+      "description": "Use huge pages for host allocations"
+    },
+    {
+      "short": "-F",
+      "long": "--format",
+      "description": "Output format: text, json, or perf",
+      "arguments": "<format>",
+      "argument_type": "string",
+      "default": "text"
+    },
+    {
+      "long": "--pair",
+      "description": "Run device-to-device tests only between these two GPUs (by UUID)",
+      "arguments": "<uuid1> <uuid2>",
+      "argument_type": "string"
     }
   ],
   "exit_codes": [
@@ -75,7 +118,7 @@
     {
       "description": "Run all bandwidth tests",
       "command": "nvbandwidth",
-      "output_example": "nvbandwidth Version: 0.2\nBuilt from Git revision: abc1234\n\nCUDA Runtime Version: 12.2\nCUDA Driver Version: 12.2\nDriver Version: 535.129.03\n\nDevice 0: NVIDIA A100-SXM4-80GB (UUID: GPU-12345...)\nDevice 1: NVIDIA A100-SXM4-80GB (UUID: GPU-67890...)\n...\n\nRunning host_to_device_memcpy_ce:\nmemcpy CE CPU(row) -> GPU(column) bandwidth (GB/s)\n          0         1         2         3\n0     26.17     25.89     24.12     24.05\n1     25.92     26.08     24.18     24.01\n\nRunning device_to_device_memcpy_read_ce:\nmemcpy CE GPU(row) <- GPU(column) bandwidth (GB/s)\n          0         1         2         3\n0    1558.2    252.89    252.45    252.12\n1    252.78   1560.1    252.34    252.01\n2    252.45    252.12   1562.3    252.67\n3    252.01    252.89    252.45   1559.8",
+      "output_example": "nvbandwidth Version: 0.2\nBuilt from Git revision: abc1234\n\nCUDA Runtime Version: 12.2\nCUDA Driver Version: 12.2\nDriver Version: 535.129.03\n\nDevice 0: NVIDIA A100-SXM4-80GB (UUID: GPU-12345...)\nDevice 1: NVIDIA A100-SXM4-80GB (UUID: GPU-67890...)\n...\n\nRunning host_to_device_memcpy_ce:\nmemcpy CE CPU(row) -> GPU(column) bandwidth (GB/s)\n          0         1         2         3\n0     26.17     25.89     24.12     24.05\n1     25.92     26.08     24.18     24.01\n\nRunning device_to_device_memcpy_read_ce.\nmemcpy CE GPU(row) -> GPU(column) bandwidth (GB/s)\n          0         1         2         3\n0    1558.2    252.89    252.45    252.12\n1    252.78   1560.1    252.34    252.01\n2    252.45    252.12   1562.3    252.67\n3    252.01    252.89    252.45   1559.8",
       "requires_root": false
     },
     {
@@ -86,22 +129,22 @@
     },
     {
       "description": "Run specific test case",
-      "command": "nvbandwidth -t 4",
+      "command": "nvbandwidth -t device_to_device_memcpy_read_ce",
       "requires_root": false
     },
     {
       "description": "Test specific GPU pair",
-      "command": "nvbandwidth -t 4 -d 0,1",
+      "command": "nvbandwidth -t host_to_device_memcpy_ce device_to_host_memcpy_ce",
       "requires_root": false
     },
     {
       "description": "Output in JSON format",
-      "command": "nvbandwidth --json",
+      "command": "nvbandwidth --format json",
       "requires_root": false
     },
     {
       "description": "Run with larger buffer",
-      "command": "nvbandwidth -s 268435456",
+      "command": "nvbandwidth -b 1024",
       "requires_root": false
     }
   ],
