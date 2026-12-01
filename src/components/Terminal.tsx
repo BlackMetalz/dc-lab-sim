@@ -29,6 +29,7 @@ import { FabricManagerSimulator } from "@/simulators/fabricManagerSimulator";
 import { NvidiaBugReportSimulator } from "@/simulators/nvidiaBugReportSimulator";
 import { NvfwupdSimulator } from "@/simulators/nvfwupdSimulator";
 import { GdsStatsSimulator } from "@/simulators/gdsStatsSimulator";
+import { BcmValidatePodSimulator } from "@/simulators/bcmValidatePodSimulator";
 import { NvosSimulator } from "@/simulators/nvosSimulator";
 import { MlxfwresetSimulator } from "@/simulators/mlxfwresetSimulator";
 import { GdscheckSimulator } from "@/simulators/gdscheckSimulator";
@@ -189,6 +190,7 @@ export const Terminal: React.FC<TerminalProps> = ({
   const nvidiaBugReportSimulator = useRef(new NvidiaBugReportSimulator());
   const nvfwupdSimulator = useRef(new NvfwupdSimulator());
   const gdsStatsSimulator = useRef(new GdsStatsSimulator());
+  const bcmvalidatepodSimulator = useRef(new BcmValidatePodSimulator());
   const nvSimulator = useRef(new NvosSimulator());
   const mlxfwresetSimulator = useRef(new MlxfwresetSimulator());
   const gdscheckSimulator = useRef(new GdscheckSimulator());
@@ -840,6 +842,10 @@ export const Terminal: React.FC<TerminalProps> = ({
     // Other simulators
     router.register("nvfwupd", simHandler(nvfwupdSimulator.current));
     router.register("gds_stats", simHandler(gdsStatsSimulator.current));
+    router.register(
+      "bcm-validate-pod",
+      simHandler(bcmvalidatepodSimulator.current),
+    );
     router.register("nv", simHandler(nvSimulator.current));
     router.register("mlxfwreset", simHandler(mlxfwresetSimulator.current));
     router.register("gdscheck", simHandler(gdscheckSimulator.current));

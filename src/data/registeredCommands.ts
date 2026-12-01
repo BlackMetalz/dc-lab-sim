@@ -119,6 +119,7 @@ export const TERMINAL_COMMANDS = new Set<string>([
   "mount",
   "lfs",
   "gds_stats",
+  "bcm-validate-pod",
   "nv",
   "mlxfwreset",
   "gdscheck",
