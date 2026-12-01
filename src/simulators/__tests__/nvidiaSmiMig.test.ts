@@ -1,8 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { NvidiaSmiSimulator } from "../nvidiaSmiSimulator";
 import { parse } from "@/utils/commandParser";
 import type { CommandContext } from "@/types/commands";
-import { useSimulationStore } from "@/store/simulationStore";
 
 // Mock the store
 vi.mock("@/store/simulationStore", () => ({
