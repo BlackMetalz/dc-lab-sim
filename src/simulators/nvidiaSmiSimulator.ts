@@ -13,6 +13,13 @@ import {
   getThermalThresholds,
 } from "@/simulators/nvidiaSmiFormatters";
 import {
+  getMigProfileMemoryGiB,
+  getMigProfilePlacements,
+  getMigProfileSMs,
+  getMigProfiles,
+} from "@/simulators/migProfiles";
+import type { SystemType } from "@/data/hardwareSpecs";
+import {
   COMPUTE_APPS_QUERY_FIELD_INDEX,
   GPU_QUERY_FIELDS,
   GPU_QUERY_FIELD_INDEX,
@@ -1469,20 +1476,30 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       return this.createError("Error: Unable to determine current node");
     }
 
+    // -i/--id narrows every listing to one GPU.
+    const migGpuIdStr = this.getFlagString(parsed, ["i", "id"]);
+    let migGpus = node.gpus;
+    if (migGpuIdStr) {
+      const validationError = this.validateGpuIndexString(migGpuIdStr, node);
+      if (validationError) return validationError;
+      const targetId = parseInt(migGpuIdStr);
+      migGpus = node.gpus.filter((gpu) => gpu.id === targetId);
+    }
+
+    // Handle -lgipp (list GPU instance profile placements). Checked before
+    // -lgip because the parser records them as separate flags.
+    if (this.hasAnyFlag(parsed, ["lgipp"])) {
+      return this.createSuccess(this.formatMIGPlacementList(migGpus, node));
+    }
+
     // Handle -lgip (list GPU instance profiles)
     if (this.hasAnyFlag(parsed, ["lgip"])) {
-      return {
-        output: this.formatMIGList(node.gpus, "gi-profile"),
-        exitCode: 0,
-      };
+      return this.createSuccess(this.formatMIGProfileList(migGpus, node));
     }
 
     // Handle -lgi (list GPU instances)
     if (this.hasAnyFlag(parsed, ["lgi"])) {
-      return {
-        output: this.formatMIGList(node.gpus, "gi"),
-        exitCode: 0,
-      };
+      return this.createSuccess(this.formatMIGInstanceList(migGpus, node));
     }
 
     // Handle -cgi (create GPU instances)
@@ -1906,62 +1923,159 @@ export class NvidiaSmiSimulator extends BaseSimulator {
     return output;
   }
 
-  private formatMIGList(
-    gpus: GPU[],
-    listType: "gi" | "gi-profile" | "ci-profile",
-  ): string {
-    if (listType === "gi-profile" || listType === "ci-profile") {
-      let output =
-        "+-----------------------------------------------------------------------------+\n";
-      output +=
-        "| GPU instance profiles:                                                       |\n";
-      output +=
-        "| GPU   Name             ID    Instances   Memory     P2P    SM    DEC   ENC  |\n";
-      output +=
-        "|                              Free/Total   GiB        CE                      |\n";
-      output +=
-        "|=============================================================================|\n";
+  /**
+   * `mig -lgip`. Real nvidia-smi reads the profiles through NVML, which only
+   * enumerates them once MIG mode is on, so a GPU with MIG disabled has no
+   * profiles to list. Each profile takes two lines: the first carries the
+   * name, id, instances, memory, P2P, SM, DEC and ENC columns, the second the
+   * CE, JPEG and OFA counts.
+   */
+  /** One table row padded to the border width, so wide values cannot break it. */
+  private migRow(content: string, width: number): string {
+    const trimmed =
+      content.length > width ? content.slice(0, width) : content.padEnd(width);
+    return `|${trimmed}|\n`;
+  }
 
-      gpus.forEach((gpu) => {
-        if (gpu.migMode) {
-          MIG_PROFILES.forEach((profile) => {
-            const usedInstances = gpu.migInstances.filter(
-              (mi) => mi.profileId === profile.id,
-            ).length;
-            const freeInstances = profile.maxInstances - usedInstances;
-            output += `|   ${gpu.id}  ${profile.name.padEnd(17)} ${profile.id.toString().padStart(2)}     ${freeInstances}/${profile.maxInstances}        ${profile.memory.toFixed(2).padStart(5)}       ${profile.maxInstances === 1 ? "Yes" : "No ".padEnd(3)}     ${profile.computeSlices.toString().padStart(2)}     ${Math.floor(profile.computeSlices / 14)}     0   |\n`;
-          });
-        }
-      });
-
-      output +=
-        "+-----------------------------------------------------------------------------+\n";
-      return output;
-    } else {
-      // List GPU instances
-      let output =
-        "+-----------------------------------------------------------------------+\n";
-      output +=
-        "| GPU instances:                                                         |\n";
-      output += "| GPU   Name          Profile  Instance   Placement  |\n";
-      output += "|                       ID       ID       Start:Size  |\n";
-      output +=
-        "|=======================================================================|\n";
-
-      gpus.forEach((gpu) => {
-        if (gpu.migInstances.length > 0) {
-          gpu.migInstances.forEach((gi) => {
-            const profile = MIG_PROFILES.find((p) => p.id === gi.profileId);
-            output += `|   ${gpu.id}  ${profile?.name.padEnd(13)} ${gi.profileId.toString().padStart(2)}        ${gi.id.toString().padStart(2)}          0:${profile?.computeSlices.toString().padStart(2)}     |\n`;
-          });
-        } else if (gpu.migMode) {
-          output += `|   ${gpu.id}  No MIG devices configured                                    |\n`;
-        }
-      });
-
-      output +=
-        "+-----------------------------------------------------------------------+\n";
-      return output;
+  private formatMIGProfileList(gpus: GPU[], node: DGXNode): string {
+    const migGpus = gpus.filter((gpu) => gpu.migMode);
+    if (migGpus.length === 0) {
+      return this.formatNoMigProfiles(gpus);
     }
+
+    const systemType = (node.systemType || "DGX-A100") as SystemType;
+    const profiles = getMigProfiles(systemType);
+
+    const WIDTH = 77;
+    const BORDER = `+${"-".repeat(WIDTH)}+\n`;
+
+    let output = BORDER;
+    output += this.migRow(" GPU instance profiles:", WIDTH);
+    output += this.migRow(
+      " GPU   Name             ID    Instances   Memory     P2P    SM    DEC   ENC",
+      WIDTH,
+    );
+    output += this.migRow(
+      "                              Free/Total   GiB              CE    JPEG  OFA",
+      WIDTH,
+    );
+    output += `|${"=".repeat(WIDTH)}|\n`;
+
+    for (const gpu of migGpus) {
+      for (const profile of profiles) {
+        const used = gpu.migInstances.filter(
+          (mi) => mi.profileId === profile.id,
+        ).length;
+        const free = Math.max(0, profile.maxInstances - used);
+        const memory = getMigProfileMemoryGiB(systemType, profile)
+          .toFixed(2)
+          .padEnd(5);
+        const sms = getMigProfileSMs(systemType, profile);
+
+        // The second line carries CE/JPEG/OFA under the SM/DEC/ENC columns,
+        // so both lines are built from the same head width and column widths.
+        const head =
+          `   ${gpu.id}  MIG ${profile.name.padEnd(13)} ${String(profile.id).padStart(2)}` +
+          `     ${free}/${profile.maxInstances}        ${memory}      No`;
+        const columns = (a: number, b: number, c: number) =>
+          `     ${String(a).padStart(3)}   ${String(b).padStart(3)}   ${String(c).padStart(3)}`;
+
+        output += this.migRow(
+          head + columns(sms, profile.dec, profile.enc),
+          WIDTH,
+        );
+        output += this.migRow(
+          " ".repeat(head.length) +
+            columns(profile.ce, profile.jpeg, profile.ofa),
+          WIDTH,
+        );
+        output += BORDER;
+      }
+    }
+
+    return output;
+  }
+
+  /** `mig -lgipp`: where each profile can be placed on the GPU. */
+  private formatMIGPlacementList(gpus: GPU[], node: DGXNode): string {
+    const migGpus = gpus.filter((gpu) => gpu.migMode);
+    if (migGpus.length === 0) {
+      return this.formatNoMigProfiles(gpus);
+    }
+
+    const systemType = (node.systemType || "DGX-A100") as SystemType;
+    const profiles = getMigProfiles(systemType);
+
+    const WIDTH = 77;
+    const BORDER = `+${"-".repeat(WIDTH)}+\n`;
+    let output = BORDER;
+    output += this.migRow(" GPU instance profile placements:", WIDTH);
+    output += this.migRow(" GPU   Name             ID    Placements", WIDTH);
+    output += `|${"=".repeat(WIDTH)}|\n`;
+
+    for (const gpu of migGpus) {
+      for (const profile of profiles) {
+        const { indexes, size } = getMigProfilePlacements(profile);
+        const placements = `{${indexes.join(",")}}:${size}`;
+        output += this.migRow(
+          `   ${gpu.id}  MIG ${profile.name.padEnd(13)} ${String(profile.id).padStart(2)}     ${placements}`,
+          WIDTH,
+        );
+      }
+    }
+
+    output += BORDER;
+    return output;
+  }
+
+  /**
+   * NVML cannot enumerate instance profiles while MIG mode is off. Say which
+   * GPUs could have them and how to turn it on, rather than printing an empty
+   * table that looks like the GPU has no profiles at all.
+   */
+  private formatNoMigProfiles(gpus: GPU[]): string {
+    if (gpus.length === 0) {
+      return "No MIG-supported devices found\n";
+    }
+
+    const ids = gpus.map((gpu) => gpu.id).join(", ");
+    const verb = gpus.length === 1 ? "supports" : "support";
+    let output = "No MIG-supported devices found\n";
+    output += `\n\x1b[33mGPU ${ids} ${verb} MIG, but MIG mode is disabled, so there are no\n`;
+    output += `instance profiles to list. Enable it first:\n`;
+    output += `  nvidia-smi -i ${gpus[0].id} -mig 1\x1b[0m\n`;
+    return output;
+  }
+
+  /** `mig -lgi`: the GPU instances that currently exist. */
+  private formatMIGInstanceList(gpus: GPU[], node: DGXNode): string {
+    const systemType = (node.systemType || "DGX-A100") as SystemType;
+    const profiles = getMigProfiles(systemType);
+
+    let output = "+----------------------------------------------------+\n";
+    output += "| GPU instances:                                     |\n";
+    output += "| GPU   Name          Profile  Instance   Placement  |\n";
+    output += "|                       ID       ID       Start:Size |\n";
+    output += "|====================================================|\n";
+
+    let rows = 0;
+    for (const gpu of gpus) {
+      for (const gi of gpu.migInstances) {
+        const profile = profiles.find((p) => p.id === gi.profileId);
+        const name = `MIG ${profile?.name ?? "unknown"}`;
+        const size = profile?.memorySlices ?? 1;
+        output +=
+          `|   ${gpu.id}  ${name.padEnd(16)} ${String(gi.profileId).padStart(2)}` +
+          `        ${String(gi.id).padStart(2)}          ${gi.id * size}:${size}     |\n`;
+        rows += 1;
+      }
+    }
+
+    if (rows === 0) {
+      output += "| No MIG devices found                               |\n";
+    }
+
+    output += "+----------------------------------------------------+\n";
+    return output;
   }
 }
