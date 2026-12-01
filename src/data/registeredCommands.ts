@@ -127,6 +127,7 @@ export const TERMINAL_COMMANDS = new Set<string>([
 
   // Cluster / NeMo
   "clusterkit",
+  "clusterkit.sh",
   "nemo",
 
   // Shell builtins

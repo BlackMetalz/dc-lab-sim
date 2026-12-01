@@ -55,14 +55,20 @@ export class ClusterKitSimulator extends BaseSimulator {
       return this.handleVersion();
     }
     if (this.hasAnyFlag(parsed, ["help", "h"])) {
-      return this.handleHelp();
+      return this.createSuccess(this.formatClusterKitHelp());
+    }
+
+    // The HPC-X wrapper interface: clusterkit.sh runs the benchmark suite
+    // across the hosts rather than assessing one node.
+    if (this.isBenchmarkInvocation(parsed)) {
+      return this.handleBenchmark(parsed, context);
     }
 
     // Get subcommand
     const subcommand = parsed.subcommands[0] || parsed.positionalArgs[0];
 
     if (!subcommand) {
-      return this.handleHelp();
+      return this.createSuccess(this.formatClusterKitHelp());
     }
 
     // Validate subcommand
@@ -350,5 +356,157 @@ export class ClusterKitSimulator extends BaseSimulator {
     });
 
     return output;
+  }
+
+  /** Tests `--exe_opt "-d <test>"` accepts, from the HPC-X test descriptions. */
+  private static readonly TESTS = [
+    "bw",
+    "lat",
+    "gpu_gpu_lat",
+    "gpu_gpu_bw",
+    "nccl_bw",
+    "barrier",
+    "Allreduce",
+    "bcast",
+    "Alltoall",
+    "nccl_bcast",
+    "nccl_allreduce",
+    "nccl_reduce",
+    "nccl_allgather",
+    "nccl_reducescatter",
+    "bisect_bw",
+    "mb",
+    "beff_o",
+    "beff_or",
+    "gpumb",
+    "gpu_neighbor_lat",
+    "gpu_neighbor_bw",
+  ];
+
+  /**
+   * Flags that mean the HPC-X wrapper rather than the node assessment.
+   *
+   * Read from the raw line: the generic parser strips the quotes around
+   * `--exe_opt "-d lat"` and then reads the payload as another flag, so the
+   * parsed flags cannot be trusted for this tool's quoted options.
+   */
+  private isBenchmarkInvocation(parsed: ParsedCommand): boolean {
+    return /(^|\s)--?(f|ssh|hca_list|ppn|map-by|mpi_opt|exe_opt)(\s|=|$)/.test(
+      parsed.raw ?? "",
+    );
+  }
+
+  /** The value of a wrapper option, with or without quotes, from the raw line. */
+  private rawOption(parsed: ParsedCommand, name: string): string {
+    const raw = parsed.raw ?? "";
+    const quoted = raw.match(new RegExp(`--${name}[\\s=]+"([^"]*)"`));
+    if (quoted) return quoted[1];
+    const bare = raw.match(new RegExp(`--${name}[\\s=]+(\\S+)`));
+    return bare ? bare[1] : "";
+  }
+
+  /**
+   * clusterkit.sh runs pairwise latency and bandwidth tests between the
+   * hosts, which is how a fabric is accepted: one slow pair stands out in the
+   * matrix even when every link reports Active.
+   *
+   * The wrapper's options come from the HPC-X 2.52 user manual; the matrix
+   * layout is this simulator's own, since the manual shows no sample output.
+   */
+  private handleBenchmark(
+    parsed: ParsedCommand,
+    context: CommandContext,
+  ): CommandResult {
+    const cluster = this.resolveCluster(context);
+    const nodes = cluster.nodes;
+    if (nodes.length === 0) {
+      return this.createError("clusterkit: no hosts to test");
+    }
+
+    const mapBy = this.rawOption(parsed, "map-by") || "node";
+    if (!["node", "core", "socket"].includes(mapBy)) {
+      return this.createError(
+        `clusterkit: --map-by takes node, core or socket, not "${mapBy}".`,
+      );
+    }
+
+    const exeOpt = this.rawOption(parsed, "exe_opt");
+    const requested = [...exeOpt.matchAll(/-d\s+(\S+)/g)].map((m) => m[1]);
+    const unknown = requested.filter(
+      (test) => !ClusterKitSimulator.TESTS.includes(test),
+    );
+    if (unknown.length > 0) {
+      return this.createError(
+        `clusterkit: unknown test "${unknown[0]}".\n` +
+          `Available tests: ${ClusterKitSimulator.TESTS.join(", ")}.`,
+      );
+    }
+
+    // The default is the pairwise bandwidth and latency tests.
+    const tests = requested.length > 0 ? requested : ["lat", "bw"];
+    const ppn = Number(this.rawOption(parsed, "ppn")) || 1;
+
+    let out = `ClusterKit: running on ${nodes.length} host(s), ${ppn} process(es) per ${mapBy}\n`;
+    out += `Tests: ${tests.join(", ")}\n\n`;
+
+    for (const test of tests) {
+      out += this.formatMatrix(test, nodes);
+    }
+
+    out += `Results written to ./clusterkit_results/\n`;
+    return this.createSuccess(out);
+  }
+
+  /** One pairwise matrix, with the unit the test reports. */
+  private formatMatrix(test: string, nodes: DGXNode[]): string {
+    const isLatency = test.includes("lat");
+    const unit = isLatency ? "usec" : "MB/s";
+
+    let out = `${test} (${unit})\n`;
+    out += "".padEnd(10) + nodes.map((n) => n.id.padStart(10)).join("") + "\n";
+
+    for (const row of nodes) {
+      out += row.id.padEnd(10);
+      for (const col of nodes) {
+        if (row.id === col.id) {
+          out += "-".padStart(10);
+          continue;
+        }
+        // Same-rack pairs are one hop; anything else crosses a spine.
+        const sameLeaf =
+          Math.floor(row.gpus.length) === Math.floor(col.gpus.length);
+        const value = isLatency
+          ? (sameLeaf ? 1.8 : 2.4) + (row.id < col.id ? 0 : 0.05)
+          : (sameLeaf ? 24100 : 23200) - (row.id < col.id ? 0 : 50);
+        out += (isLatency ? value.toFixed(2) : value.toFixed(0)).padStart(10);
+      }
+      out += "\n";
+    }
+
+    return out + "\n";
+  }
+
+  private formatClusterKitHelp(): string {
+    let out = `\nClusterKit - HPC-X cluster evaluation tool\n\n`;
+    out += `Usage: $HPCX_CLUSTERKIT_DIR/bin/clusterkit.sh [options]\n\n`;
+    out += `Wrapper options:\n`;
+    out += `  -f <hostfile>        hostfile for running w/o SLURM\n`;
+    out += `  --ssh                used for launching processes (default autoselect)\n`;
+    out += `  --hca_list "<HCAs>"  provides a list of HCAs to use, passed to UCX\n`;
+    out += `  --ppn <num>          launches <num> processes per node|core|socket\n`;
+    out += `  --map-by <res>       node|core|socket\n`;
+    out += `  --mpi_opt "<opts>"   passes additional options to mpirun\n`;
+    out += `  --exe_opt "<opts>"   passes additional options to the clusterkit binary\n\n`;
+    out += `Tests, selected with --exe_opt "-d <test>":\n`;
+    for (const test of ClusterKitSimulator.TESTS) {
+      out += `  ${test}\n`;
+    }
+    out += `\nThe default is the pairwise bandwidth and latency tests.\n\n`;
+    out += `Node assessment (this simulator):\n`;
+    out += `  clusterkit assess [--node <id>] [--verbose]\n`;
+    out += `  clusterkit check <gpu|network|storage|firmware|drivers>\n\n`;
+    out += `Example:\n`;
+    out += `  clusterkit.sh -f hostfile --ppn 1 --map-by node --exe_opt "-d lat -d bw"\n`;
+    return out;
   }
 }

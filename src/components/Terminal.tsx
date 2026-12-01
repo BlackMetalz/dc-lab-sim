@@ -883,6 +883,7 @@ export const Terminal: React.FC<TerminalProps> = ({
       simHandler(storageSimulator.current),
     );
     router.register("clusterkit", simHandler(clusterKitSimulator.current));
+    router.register("clusterkit.sh", simHandler(clusterKitSimulator.current));
     router.register("nemo", simHandler(nemoSimulator.current));
 
     // Linux utility commands
