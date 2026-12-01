@@ -409,6 +409,25 @@ export class MellanoxSimulator extends BaseSimulator {
       );
     }
 
+    const unsupported = this.findUnsupportedMLXLinkFlag(parsed);
+    if (unsupported) {
+      return this.createError(
+        `mlxlink: ${unsupported} is not implemented in this simulator.\n` +
+          `Supported views: -c/--show_counters, -e/--show_eye, -m/--show_module, --show_fec, ` +
+          `or no view flag for the link state.`,
+      );
+    }
+
+    // -m / --show_module: transceiver identity and temperature
+    if (this.hasAnyFlag(parsed, ["m", "show_module"])) {
+      return this.createSuccess(this.formatMLXLinkModule(port));
+    }
+
+    // --show_fec: FEC capabilities and the mode currently in force
+    if (parsed.flags.has("show_fec")) {
+      return this.createSuccess(this.formatMLXLinkFec(port));
+    }
+
     // -c / --show_counters: physical counters and BER info
     if (this.hasAnyFlag(parsed, ["c", "show_counters"])) {
       return this.createSuccess(
@@ -516,6 +535,82 @@ export class MellanoxSimulator extends BaseSimulator {
     node.dpus.forEach((dpu) => {
       output += `  ${dpu.devicePath.padEnd(30)}- BlueField DPU\n`;
     });
+    return output;
+  }
+
+  /**
+   * mlxlink.json documents around fifty options, of which this simulator
+   * implements the link state, counters, eye, module and FEC views. Any other
+   * declared option used to fall through to the default link-state output,
+   * which looks like a successful answer to a question that was never asked.
+   */
+  private findUnsupportedMLXLinkFlag(parsed: ParsedCommand): string | null {
+    const supported = new Set([
+      "d",
+      "device",
+      "p",
+      "port",
+      "c",
+      "show_counters",
+      "e",
+      "show_eye",
+      "m",
+      "show_module",
+      "show_fec",
+      "h",
+      "help",
+      "v",
+      "version",
+    ]);
+
+    for (const [flag] of parsed.flags) {
+      if (!supported.has(flag)) {
+        return flag.length === 1 ? `-${flag}` : `--${flag}`;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * -m / --show_module: the transceiver plugged into the port. The temperature
+   * matches what mlxcables reports for the same cable, so the two tools do not
+   * disagree about one module.
+   */
+  private formatMLXLinkModule(port: InfiniBandPort): string {
+    // Serial numbers are per module, so derive a stable one from the port GUID
+    // rather than inventing a fresh value on every call.
+    const serialSuffix = port.guid
+      .replace(/[^0-9a-f]/gi, "")
+      .slice(-5)
+      .toUpperCase();
+    const partNumber =
+      port.rate >= 400 ? "MCP1650-H001E30" : "MCP1600-C003E30N";
+
+    let output = "\nModule Info\n";
+    output += "-----------\n";
+    output += `Vendor name                     : Mellanox\n`;
+    output += `Vendor OUI                      : 0x0002c9\n`;
+    output += `Vendor PN                       : ${partNumber}\n`;
+    output += `Vendor SN                       : MT${serialSuffix}FT05432\n`;
+    output += `Temperature                     : 32 C\n`;
+    output += `Module type                     : ${port.rate >= 400 ? "OSFP" : "QSFP28"}\n`;
+    return output;
+  }
+
+  /**
+   * --show_fec: which FEC modes the link can run and which one is active.
+   * This is the capability view; the per-lane error counters that signal
+   * quality is judged from live in -c/--show_counters.
+   */
+  private formatMLXLinkFec(port: InfiniBandPort): string {
+    const active = port.rate >= 400 ? "RS-FEC (544,514)" : "RS-FEC (528,514)";
+
+    let output = "\nFEC Capabilities\n";
+    output += "----------------\n";
+    output += `Supported FEC                   : No-FEC, RS-FEC, FC-FEC\n`;
+    output += `Active FEC                      : ${active}\n`;
+    output += `FEC Override                    : Auto\n`;
     return output;
   }
 

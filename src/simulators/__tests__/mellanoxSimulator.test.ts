@@ -196,5 +196,87 @@ describe("MellanoxSimulator", () => {
       expect(result.exitCode).toBe(1);
       expect(result.output).toContain("not found");
     });
+
+    it("shows FEC capabilities with --show_fec, not the link state", () => {
+      const result = simulator.execute(
+        parse("mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 --show_fec"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("FEC Capabilities");
+      expect(result.output).toContain(
+        "Supported FEC                   : No-FEC, RS-FEC, FC-FEC",
+      );
+      expect(result.output).toContain(
+        "Active FEC                      : RS-FEC",
+      );
+      expect(result.output).toContain("FEC Override                    : Auto");
+      // --show_fec is the capability view; the counters live behind -c.
+      expect(result.output).not.toContain("Physical Counters and BER Info");
+      expect(result.output).not.toContain("Operational Info");
+    });
+
+    it("shows the transceiver with -m", () => {
+      const result = simulator.execute(
+        parse("mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 -m"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Module Info");
+      expect(result.output).toContain(
+        "Vendor name                     : Mellanox",
+      );
+      expect(result.output).toContain(
+        "Vendor OUI                      : 0x0002c9",
+      );
+      expect(result.output).toContain("Temperature                     : 32 C");
+      expect(result.output).not.toContain("Operational Info");
+    });
+
+    it("reports module temperature consistently with mlxcables", () => {
+      const module = simulator.execute(
+        parse("mlxlink -d /dev/mst/mt4129_pciconf0 -m"),
+        context,
+      );
+      const cables = simulator.execute(parse("mlxcables --DDM"), context);
+
+      expect(module.output).toContain("32 C");
+      expect(cables.output).toContain("32°C");
+    });
+
+    it("says so for options it does not implement, instead of printing the link state", () => {
+      for (const flag of [
+        "--json",
+        "-a",
+        "--cable",
+        "--pcie",
+        "--show_serdes_tx",
+      ]) {
+        const result = simulator.execute(
+          parse(`mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 ${flag}`),
+          context,
+        );
+
+        expect(result.exitCode, flag).not.toBe(0);
+        expect(result.output, flag).toContain("is not implemented");
+        expect(result.output, flag).not.toContain("Operational Info");
+      }
+    });
+
+    it("still accepts the views it does implement", () => {
+      for (const cmd of [
+        "mlxlink -d /dev/mst/mt4129_pciconf0",
+        "mlxlink -d /dev/mst/mt4129_pciconf0 -p 1",
+        "mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 -c",
+        "mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 --show_counters",
+        "mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 -e",
+        "mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 -m",
+        "mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 --show_fec",
+      ]) {
+        expect(simulator.execute(parse(cmd), context).exitCode, cmd).toBe(0);
+      }
+    });
   });
 });
