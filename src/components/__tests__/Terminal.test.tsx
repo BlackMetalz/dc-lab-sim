@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import { act } from "react";
 
 // Provide ResizeObserver that triggers callback with non-zero dimensions
@@ -48,6 +48,10 @@ const { mockTerminal } = vi.hoisted(() => ({
     loadAddon: vi.fn(),
     focus: vi.fn(),
     reset: vi.fn(),
+    hasSelection: vi.fn(() => false),
+    getSelection: vi.fn(() => ""),
+    onSelectionChange: vi.fn(() => ({ dispose: vi.fn() })),
+    attachCustomKeyEventHandler: vi.fn(),
     options: {},
     cols: 80,
     rows: 24,
@@ -467,6 +471,180 @@ describe("Terminal", () => {
       expect(lastWrite()).toBe("whoami");
       act(() => onData("\x1b[A"));
       expect(lastWrite()).toBe("whoami");
+    });
+  });
+  describe("copying the selection", () => {
+    const getSelectionHandler = () =>
+      (
+        mockTerminal.onSelectionChange.mock.calls[0] as unknown as [() => void]
+      )[0];
+
+    const getKeyHandler = () =>
+      (
+        mockTerminal.attachCustomKeyEventHandler.mock.calls[0] as unknown as [
+          (e: KeyboardEvent) => boolean,
+        ]
+      )[0];
+
+    const selectText = async (text: string) => {
+      mockTerminal.hasSelection.mockReturnValue(text.length > 0);
+      mockTerminal.getSelection.mockReturnValue(text);
+      await act(async () => {
+        getSelectionHandler()();
+      });
+    };
+
+    let writeText: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+        writable: true,
+      });
+      mockTerminal.hasSelection.mockReturnValue(false);
+      mockTerminal.getSelection.mockReturnValue("");
+    });
+
+    it("shows no Copy button until something is selected", async () => {
+      const { queryByTestId } = render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.onSelectionChange).toHaveBeenCalled(),
+      );
+
+      expect(queryByTestId("terminal-copy-button")).not.toBeInTheDocument();
+    });
+
+    it("shows a Copy button once text is selected and copies on click", async () => {
+      const { queryByTestId } = render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.onSelectionChange).toHaveBeenCalled(),
+      );
+
+      await selectText("nvidia-smi --query-gpu=index --format=csv");
+
+      const button = queryByTestId("terminal-copy-button");
+      expect(button).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(button!);
+      });
+
+      expect(writeText).toHaveBeenCalledWith(
+        "nvidia-smi --query-gpu=index --format=csv",
+      );
+      expect(button).toHaveTextContent("Copied");
+    });
+
+    it("hides the Copy button again when the selection is cleared", async () => {
+      const { queryByTestId } = render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.onSelectionChange).toHaveBeenCalled(),
+      );
+
+      await selectText("dcgmi diag -r 3");
+      expect(queryByTestId("terminal-copy-button")).toBeInTheDocument();
+
+      await selectText("");
+      expect(queryByTestId("terminal-copy-button")).not.toBeInTheDocument();
+    });
+
+    it("copies on Ctrl+C when there is a selection", async () => {
+      render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.attachCustomKeyEventHandler).toHaveBeenCalled(),
+      );
+
+      mockTerminal.hasSelection.mockReturnValue(true);
+      mockTerminal.getSelection.mockReturnValue("selected output");
+
+      const preventDefault = vi.fn();
+      const handled = getKeyHandler()({
+        type: "keydown",
+        key: "c",
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        preventDefault,
+      } as unknown as KeyboardEvent);
+
+      // false tells xterm not to turn the key into \x03.
+      expect(handled).toBe(false);
+      expect(preventDefault).toHaveBeenCalled();
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("selected output"),
+      );
+    });
+
+    it("leaves Ctrl+C alone when nothing is selected, so it still cancels", async () => {
+      render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.attachCustomKeyEventHandler).toHaveBeenCalled(),
+      );
+
+      mockTerminal.hasSelection.mockReturnValue(false);
+
+      const handled = getKeyHandler()({
+        type: "keydown",
+        key: "c",
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        preventDefault: vi.fn(),
+      } as unknown as KeyboardEvent);
+
+      expect(handled).toBe(true);
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it("copies on Cmd+C as well", async () => {
+      render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.attachCustomKeyEventHandler).toHaveBeenCalled(),
+      );
+
+      mockTerminal.hasSelection.mockReturnValue(true);
+      mockTerminal.getSelection.mockReturnValue("mac selection");
+
+      const handled = getKeyHandler()({
+        type: "keydown",
+        key: "c",
+        ctrlKey: false,
+        metaKey: true,
+        shiftKey: false,
+        preventDefault: vi.fn(),
+      } as unknown as KeyboardEvent);
+
+      expect(handled).toBe(false);
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("mac selection"),
+      );
+    });
+
+    it("passes every other key through to xterm", async () => {
+      render(<Terminal />);
+      await waitFor(() =>
+        expect(mockTerminal.attachCustomKeyEventHandler).toHaveBeenCalled(),
+      );
+
+      mockTerminal.hasSelection.mockReturnValue(true);
+      const handler = getKeyHandler();
+
+      for (const event of [
+        { type: "keydown", key: "v", ctrlKey: true },
+        { type: "keydown", key: "a", ctrlKey: true },
+        { type: "keydown", key: "c", ctrlKey: false, metaKey: false },
+        { type: "keyup", key: "c", ctrlKey: true },
+      ]) {
+        expect(
+          handler({
+            preventDefault: vi.fn(),
+            ...event,
+          } as unknown as KeyboardEvent),
+          JSON.stringify(event),
+        ).toBe(true);
+      }
     });
   });
 });

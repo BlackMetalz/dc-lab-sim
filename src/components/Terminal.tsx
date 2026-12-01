@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
+import { Check, Copy } from "lucide-react";
+import { copyToClipboard } from "@/utils/clipboard";
 import type { CommandContext } from "@/types/commands";
 import { NvidiaSmiSimulator } from "@/simulators/nvidiaSmiSimulator";
 import { DcgmiSimulator } from "@/simulators/dcgmiSimulator";
@@ -128,6 +130,11 @@ export const Terminal: React.FC<TerminalProps> = ({
   const commandHistoryRef = useRef<string[]>([]);
   const historyIndexRef = useRef(-1);
   const [isTerminalReady, setIsTerminalReady] = useState(false);
+  // Text currently selected in the terminal, used to show the Copy button.
+  const [selectionText, setSelectionText] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
+    "idle",
+  );
   const [shellState, setShellState] = useState<ShellState>({
     mode: "bash",
     prompt: "",
@@ -266,6 +273,19 @@ export const Terminal: React.FC<TerminalProps> = ({
     }
   }, [activeScenarioId]);
 
+  const copySelection = useCallback(async (text: string) => {
+    const copied = await copyToClipboard(text);
+    setCopyState(copied ? "copied" : "failed");
+    // Clear the confirmation so the button does not stay stuck on "Copied".
+    window.setTimeout(() => setCopyState("idle"), 2000);
+    return copied;
+  }, []);
+
+  // The key handler is attached once on mount, so it reads the callback
+  // through a ref rather than closing over the first render's copy.
+  const copySelectionRef = useRef(copySelection);
+  copySelectionRef.current = copySelection;
+
   useEffect(() => {
     if (!terminalRef.current) return;
 
@@ -278,6 +298,28 @@ export const Terminal: React.FC<TerminalProps> = ({
     const webLinksAddon = new WebLinksAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(webLinksAddon);
+
+    // Track the selection so the Copy button can appear only when there is
+    // something to copy.
+    term.onSelectionChange(() => {
+      setSelectionText(term.hasSelection() ? term.getSelection() : "");
+      setCopyState("idle");
+    });
+
+    // xterm maps Ctrl+C to \x03 and calls preventDefault before the browser
+    // can copy, so on Windows and Linux Ctrl+C never copied a selection. Copy
+    // it here instead, and only when something is selected: with no selection
+    // Ctrl+C must still cancel the current input line.
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown") return true;
+      if (!(event.ctrlKey || event.metaKey)) return true;
+      if (event.key.toLowerCase() !== "c") return true;
+      if (!term.hasSelection()) return true;
+
+      event.preventDefault();
+      void copySelectionRef.current(term.getSelection());
+      return false;
+    });
 
     // Minimum columns to prevent wrapping of wide output (nvidia-smi tables)
     const MIN_COLS = 120;
@@ -1592,6 +1634,31 @@ export const Terminal: React.FC<TerminalProps> = ({
       <div className="terminal-node-indicator px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-xs font-mono flex items-center gap-2">
         <span className="text-gray-400">Terminal connected to:</span>
         <span className="text-green-400 font-semibold">{connectedNode}</span>
+        {selectionText && (
+          <button
+            type="button"
+            data-testid="terminal-copy-button"
+            title="Copy the selected text (Ctrl+C)"
+            // Keep the terminal focused: the button must not steal the
+            // selection by taking focus on mousedown.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              void copySelection(selectionText);
+            }}
+            className="ml-auto flex items-center gap-1 rounded border border-gray-600 px-2 py-0.5 text-gray-300 transition-colors hover:border-nvidia-green hover:text-nvidia-green"
+          >
+            {copyState === "copied" ? (
+              <Check className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3 w-3" aria-hidden="true" />
+            )}
+            {copyState === "copied"
+              ? "Copied"
+              : copyState === "failed"
+                ? "Copy failed"
+                : "Copy"}
+          </button>
+        )}
       </div>
       <div ref={terminalRef} className="terminal-content" />
     </div>

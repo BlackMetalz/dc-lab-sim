@@ -49,6 +49,10 @@ export const TERMINAL_OPTIONS = {
   convertEol: true,
   cursorStyle: "block",
   windowsMode: false,
+  // Selection aids: right-click selects the word under the cursor, and on
+  // macOS Option+click forces a selection instead of moving the cursor.
+  rightClickSelectsWord: true,
+  macOptionClickForcesSelection: true,
 } as const;
 
 /**
