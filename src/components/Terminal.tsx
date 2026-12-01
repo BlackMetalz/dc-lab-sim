@@ -5,6 +5,10 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { Check, Copy } from "lucide-react";
 import { copyToClipboard } from "@/utils/clipboard";
+import {
+  createCommandStream,
+  type CommandStreamController,
+} from "@/utils/commandStream";
 import type { CommandContext } from "@/types/commands";
 import { NvidiaSmiSimulator } from "@/simulators/nvidiaSmiSimulator";
 import { DcgmiSimulator } from "@/simulators/dcgmiSimulator";
@@ -288,6 +292,11 @@ export const Terminal: React.FC<TerminalProps> = ({
   const copySelectionRef = useRef(copySelection);
   copySelectionRef.current = copySelection;
 
+  // The command currently running, so Ctrl+C can reach it, and a guard so a
+  // second Enter cannot start another one on top of it.
+  const activeStreamRef = useRef<CommandStreamController | null>(null);
+  const isExecutingRef = useRef(false);
+
   useEffect(() => {
     if (!terminalRef.current) return;
 
@@ -398,6 +407,14 @@ export const Terminal: React.FC<TerminalProps> = ({
             commandHistory: commandHistoryRef.current,
             historyIndex: historyIndexRef.current,
             currentLine,
+            isExecuting: () => isExecutingRef.current,
+            onInterrupt: () => {
+              const controller = activeStreamRef.current;
+              if (!controller) return false;
+              term.write("^C\r\n");
+              controller.abort();
+              return true;
+            },
             currentNode: currentContext.current.currentNode,
             onExecute: executeCommand,
             onHistoryChange: (index) => {
@@ -643,7 +660,9 @@ export const Terminal: React.FC<TerminalProps> = ({
         execute: (
           parsed: ReturnType<typeof parseCommand>,
           ctx: CommandContext,
-        ) => import("@/types/commands").CommandResult;
+        ) =>
+          | import("@/types/commands").CommandResult
+          | Promise<import("@/types/commands").CommandResult>;
       }) =>
       (cl: string, ctx: CommandContext) =>
         sim.execute(parseCommand(cl), ctx);
@@ -1248,6 +1267,8 @@ export const Terminal: React.FC<TerminalProps> = ({
         return;
       }
 
+      isExecutingRef.current = true;
+
       // Expand $(command) shell substitutions before processing.
       // In a real bash shell these would be expanded by the shell;
       // in the simulator we expand common patterns to simulated values.
@@ -1285,6 +1306,7 @@ export const Terminal: React.FC<TerminalProps> = ({
           prompt,
         );
         setShellState(newState);
+        isExecutingRef.current = false;
         return;
       }
 
@@ -1298,6 +1320,7 @@ export const Terminal: React.FC<TerminalProps> = ({
           prompt,
         );
         setShellState(newState);
+        isExecutingRef.current = false;
         return;
       }
 
@@ -1329,7 +1352,18 @@ export const Terminal: React.FC<TerminalProps> = ({
         } else {
           const handler = router.resolve(command);
           if (handler) {
-            result = await handler(cmdLine, currentContext.current);
+            // Give the command somewhere to write while it runs. Anything it
+            // streams is already on screen, so only what it returns is
+            // written again at the end.
+            const controller = createCommandStream((text) => term.write(text));
+            activeStreamRef.current = controller;
+            currentContext.current.stream = controller.stream;
+            try {
+              result = await handler(cmdLine, currentContext.current);
+            } finally {
+              activeStreamRef.current = null;
+              delete currentContext.current.stream;
+            }
           } else {
             result.output = `\x1b[31mbash: ${command}: command not found\x1b[0m`;
             result.exitCode = 127;
@@ -1447,6 +1481,8 @@ export const Terminal: React.FC<TerminalProps> = ({
         }
       } catch (error) {
         term.writeln(`\n\x1b[31mError executing command: ${error}\x1b[0m`);
+      } finally {
+        isExecutingRef.current = false;
       }
 
       prompt();

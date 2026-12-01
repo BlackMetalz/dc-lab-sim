@@ -308,7 +308,10 @@ export class NvidiaSmiSimulator extends BaseSimulator {
     return this.createSuccess(output);
   }
 
-  execute(parsed: ParsedCommand, context: CommandContext): CommandResult {
+  execute(
+    parsed: ParsedCommand,
+    context: CommandContext,
+  ): CommandResult | Promise<CommandResult> {
     parsed = this.parseWithSchema(parsed.raw);
     // Handle root-level flags (--version, --help, -v, -h)
     if (this.hasAnyFlag(parsed, ["version", "v"])) {
@@ -341,11 +344,7 @@ export class NvidiaSmiSimulator extends BaseSimulator {
 
       const handler = this.getCommand(subcommand);
       if (handler) {
-        return this.safeExecuteHandler(
-          handler,
-          parsed,
-          context,
-        ) as CommandResult;
+        return this.safeExecuteHandler(handler, parsed, context);
       }
     }
 
@@ -1033,34 +1032,90 @@ export class NvidiaSmiSimulator extends BaseSimulator {
   }
 
   /**
-   * Handle dmon subcommand — device monitoring
+   * Handle dmon subcommand - device monitoring.
+   *
+   * Without -c the real tool prints one line per GPU per interval and keeps
+   * going until it is interrupted, which is the whole reason to reach for it
+   * during a stress test. When the terminal gives us somewhere to stream, do
+   * that; otherwise fall back to a fixed number of samples.
    */
-  private handleDmon(
-    _parsed: ParsedCommand,
+  private async handleDmon(
+    parsed: ParsedCommand,
     context: CommandContext,
-  ): CommandResult {
+  ): Promise<CommandResult> {
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    let header =
-      "# gpu   pwr  gtemp  mtemp    sm   mem   enc   dec  mclk  pclk\n";
-    header += "# Idx     W      C      C     %     %     %     %   MHz   MHz\n";
+    const delaySeconds = this.getFlagNumber(parsed, ["d", "delay"], 1);
+    if (delaySeconds < 1) {
+      return this.createError(
+        "Error: delay must be at least 1 second.\nTry 'nvidia-smi dmon -h' for more information.",
+      );
+    }
 
-    let output = header;
-    const visibleGPUs = node.gpus.filter((g) => !this.hasGPUFallenOffBus(g));
-    visibleGPUs.forEach((gpu, idx) => {
-      const pwr = Math.round(gpu.powerDraw);
-      const temp = Math.round(gpu.temperature);
-      const sm = Math.round(gpu.utilization);
-      const mem = Math.round((gpu.memoryUsed / gpu.memoryTotal) * 100);
-      const mclk = Math.round(gpu.clocksSM * 0.5);
-      const pclk = gpu.clocksSM;
-      output += `    ${idx}   ${String(pwr).padStart(3)}    ${String(temp).padStart(3)}      -    ${String(sm).padStart(3)}    ${String(mem).padStart(3)}     0     0  ${mclk}  ${pclk}\n`;
-    });
+    const countFlag = this.getFlagString(parsed, ["c", "count"]);
+    if (countFlag && !/^\d+$/.test(countFlag)) {
+      return this.createError(
+        `Error: "${countFlag}" is not a valid sample count.`,
+      );
+    }
+    const count = countFlag ? Number(countFlag) : undefined;
 
-    return this.createSuccess(output);
+    const gpuIdStr = this.getFlagString(parsed, ["i", "id"]);
+    let gpus = node.gpus.filter((g) => !this.hasGPUFallenOffBus(g));
+    if (gpuIdStr) {
+      const validationError = this.validateGpuIndexString(gpuIdStr, node);
+      if (validationError) return validationError;
+      const targetId = parseInt(gpuIdStr);
+      gpus = gpus.filter((gpu) => gpu.id === targetId);
+    }
+
+    const header =
+      "# gpu   pwr  gtemp  mtemp    sm   mem   enc   dec  mclk  pclk\n" +
+      "# Idx     W      C      C     %     %     %     %   MHz   MHz\n";
+
+    const sample = () =>
+      gpus.map((gpu) => this.formatDmonRow(gpu)).join("\n") + "\n";
+
+    const stream = context.stream;
+    if (!stream) {
+      // No terminal to stream into (tests, pipelines): one sample, or the
+      // requested count.
+      let output = header;
+      for (let i = 0; i < (count ?? 1); i += 1) output += sample();
+      return this.createSuccess(output);
+    }
+
+    stream.write(header.replace(/\n/g, "\r\n"));
+
+    let printed = 0;
+    while (!stream.aborted && (count === undefined || printed < count)) {
+      if (printed > 0) await stream.sleep(delaySeconds * 1000);
+      if (stream.aborted) break;
+      stream.write(sample().replace(/\n/g, "\r\n"));
+      printed += 1;
+    }
+
+    // Everything is already on screen.
+    return this.createSuccess("");
+  }
+
+  /** One dmon sample line for a GPU. */
+  private formatDmonRow(gpu: GPU): string {
+    const pwr = Math.round(gpu.powerDraw);
+    const temp = Math.round(gpu.temperature);
+    const sm = Math.round(gpu.utilization);
+    const mem = Math.round((gpu.memoryUsed / gpu.memoryTotal) * 100);
+    const mclk = Math.round(gpu.clocksSM * 0.5);
+    const pclk = gpu.clocksSM;
+
+    return (
+      `    ${gpu.id}   ${String(pwr).padStart(3)}    ${String(temp).padStart(3)}` +
+      `      -    ${String(sm).padStart(3)}    ${String(mem).padStart(3)}` +
+      `     0     0  ${mclk}  ${pclk}`
+    );
   }
 
   /**

@@ -339,7 +339,10 @@ export class DcgmiSimulator extends BaseSimulator {
     };
   }
 
-  execute(parsed: ParsedCommand, context: CommandContext): CommandResult {
+  execute(
+    parsed: ParsedCommand,
+    context: CommandContext,
+  ): CommandResult | Promise<CommandResult> {
     parsed = this.parseWithSchema(parsed.raw);
     // Only validate root-level flags when no subcommand is specified
     // Subcommand flags are validated within individual handlers
@@ -394,7 +397,7 @@ export class DcgmiSimulator extends BaseSimulator {
     }
 
     // Execute handler (handlers in this simulator are synchronous)
-    return this.safeExecuteHandler(handler, parsed, context) as CommandResult;
+    return this.safeExecuteHandler(handler, parsed, context);
   }
 
   /**
@@ -1399,95 +1402,185 @@ export class DcgmiSimulator extends BaseSimulator {
   }
 
   /**
-   * Handle dmon command - device monitoring
+   * Handle dmon command - device monitoring.
+   *
+   * Field short names and ids follow the DCGM field reference; the previous
+   * table had them wrong (155 is board power, not GPU utilization). Values
+   * print as DCGM prints them: floats to three decimals, integers plain.
+   *
+   * --count defaults to 0, which the reference defines as "runs until
+   * interrupted", so with a terminal to stream into this keeps sampling.
    */
-  private handleDmon(
+  private async handleDmon(
     parsed: ParsedCommand,
     context: CommandContext,
-  ): CommandResult {
+  ): Promise<CommandResult> {
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Unable to determine current node");
     }
 
-    const gpuId = this.getFlagString(parsed, ["i", "gpu-id"]);
-    const delay = this.getFlagNumber(parsed, ["d", "delay"], 1000);
-    const count = this.getFlagNumber(parsed, ["c", "count"], 5);
-    const fields = this.getFlagString(
-      parsed,
-      ["e", "fields"],
-      "155,156,203,204",
-    );
+    if (this.hasAnyFlag(parsed, ["l", "list"])) {
+      return this.createSuccess(this.formatDmonFieldList());
+    }
 
+    const fields = this.getFlagString(parsed, ["e", "field-id", "fields"]);
+    if (!fields) {
+      return this.createError(
+        "Error: --field-id is required.\nRun 'dcgmi dmon --list' for the fields this host engine knows.",
+      );
+    }
+
+    const requested = fields
+      .split(",")
+      .map((field) => field.trim())
+      .filter((field) => field.length > 0);
+
+    const unknown = requested.filter((field) => !/^\d+$/.test(field));
+    if (unknown.length > 0) {
+      return this.createError(
+        `Error: "${unknown[0]}" is not a valid field id.\nRun 'dcgmi dmon --list' for the fields this host engine knows.`,
+      );
+    }
+
+    const delay = this.getFlagNumber(parsed, ["d", "delay"], 1000);
+    if (delay < 1) {
+      return this.createError("Error: --delay must be at least 1 millisecond.");
+    }
+
+    // 0, the default, means run until interrupted.
+    const count = this.getFlagNumber(parsed, ["c", "count"], 0);
+
+    const gpuId = this.getFlagString(parsed, ["i", "entity-id", "gpu-id"]);
     const gpus = gpuId
-      ? [node.gpus[parseInt(gpuId)]].filter(Boolean)
+      ? node.gpus.filter((gpu) => gpu.id === parseInt(gpuId.replace(/\D/g, "")))
       : node.gpus;
     if (gpus.length === 0) {
       return this.createError(`GPU ${gpuId} not found`);
     }
 
-    let output = `\x1b[1mDCGM Device Monitor\x1b[0m\n`;
-    output += `Monitoring ${gpus.length} GPU(s) | Delay: ${delay}ms | Samples: ${count}\n`;
-    output += `Fields: ${fields}\n`;
-    output += `${"─".repeat(80)}\n\n`;
+    const header =
+      "#Entity   " +
+      requested.map((field) => this.dmonColumn(field).padStart(8)).join("  ") +
+      "\n";
 
-    // Header based on fields
-    const fieldMap: Record<string, string> = {
-      "155": "GPU%",
-      "156": "MEM%",
-      "203": "Temp",
-      "204": "Power",
-      "252": "SMClk",
-      "253": "MemClk",
-      "310": "PCIeTx",
-      "311": "PCIeRx",
-    };
+    const sample = () =>
+      gpus
+        .map(
+          (gpu) =>
+            `GPU ${gpu.id}     ` +
+            requested
+              .map((field) => this.dmonValue(field, gpu).padStart(8))
+              .join("  "),
+        )
+        .join("\n") + "\n";
 
-    const requestedFields = fields.split(",").map((f) => f.trim());
-    const headers = [
-      "#",
-      "GPU",
-      ...requestedFields.map((f) => fieldMap[f] || `F${f}`),
-    ];
-
-    output += headers.map((h) => h.padEnd(8)).join(" ") + "\n";
-    output += `${"─".repeat(80)}\n`;
-
-    // Generate sample data
-    for (let sample = 0; sample < count; sample++) {
-      gpus.forEach((gpu: GPU) => {
-        const values = requestedFields.map((field: string) => {
-          switch (field) {
-            case "155":
-              return `${Math.floor(Math.random() * 60 + 20)}%`;
-            case "156":
-              return `${Math.floor(Math.random() * 40 + 10)}%`;
-            case "203":
-              return `${Math.round(gpu.temperature + (Math.random() - 0.5) * 5)}C`;
-            case "204":
-              return `${Math.round(gpu.powerDraw + (Math.random() - 0.5) * 20)}W`;
-            case "252":
-              return `${1400 + Math.floor(Math.random() * 200)}`;
-            case "253":
-              return `${1500 + Math.floor(Math.random() * 100)}`;
-            case "310":
-              return `${Math.floor(Math.random() * 5000)}MB`;
-            case "311":
-              return `${Math.floor(Math.random() * 5000)}MB`;
-            default:
-              return "N/A";
-          }
-        });
-        output +=
-          [sample.toString(), gpu.id.toString(), ...values]
-            .map((v: string) => String(v).padEnd(8))
-            .join(" ") + "\n";
-      });
+    const stream = context.stream;
+    if (!stream) {
+      // Nothing to stream into: emit the requested count, or five samples
+      // when it would otherwise never end.
+      let output = header;
+      for (let i = 0; i < (count || 5); i += 1) output += sample();
+      return this.createSuccess(output);
     }
 
-    output += `\n\x1b[90m${count} samples collected.\x1b[0m\n`;
-    output += `\nTip: Use 'dcgmi dmon -e 155,156,203,204 -d 500' for custom monitoring.\n`;
+    stream.write(header.replace(/\n/g, "\r\n"));
 
-    return this.createSuccess(output);
+    let printed = 0;
+    while (!stream.aborted && (count === 0 || printed < count)) {
+      if (printed > 0) await stream.sleep(delay);
+      if (stream.aborted) break;
+      stream.write(sample().replace(/\n/g, "\r\n"));
+      printed += 1;
+    }
+
+    return this.createSuccess("");
+  }
+
+  /**
+   * Field ids this simulator can report, with the short column name dmon
+   * prints. Ids and meanings are from the DCGM field reference.
+   */
+  private static readonly DMON_FIELDS: Record<
+    string,
+    { column: string; name: string }
+  > = {
+    "100": { column: "SMCLK", name: "DCGM_FI_DEV_SM_CLOCK" },
+    "101": { column: "MMCLK", name: "DCGM_FI_DEV_MEM_CLOCK" },
+    "150": { column: "TMPTR", name: "DCGM_FI_DEV_GPU_TEMP" },
+    "155": { column: "POWER", name: "DCGM_FI_DEV_POWER_USAGE" },
+    "190": { column: "PSTATE", name: "DCGM_FI_DEV_PSTATE" },
+    "203": { column: "GPUTL", name: "DCGM_FI_DEV_GPU_UTIL" },
+    "204": { column: "MCUTL", name: "DCGM_FI_DEV_MEM_COPY_UTIL" },
+    "252": { column: "FBUSD", name: "DCGM_FI_DEV_FB_USED" },
+    "1001": { column: "GRACT", name: "DCGM_FI_PROF_GR_ENGINE_ACTIVE" },
+    "1002": { column: "SMACT", name: "DCGM_FI_PROF_SM_ACTIVE" },
+    "1003": { column: "SMOCC", name: "DCGM_FI_PROF_SM_OCCUPANCY" },
+    "1004": { column: "TENSO", name: "DCGM_FI_PROF_PIPE_TENSOR_ACTIVE" },
+    "1005": { column: "DRAMA", name: "DCGM_FI_PROF_DRAM_ACTIVE" },
+    "1009": { column: "PCITX", name: "DCGM_FI_PROF_PCIE_TX_BYTES" },
+    "1010": { column: "PCIRX", name: "DCGM_FI_PROF_PCIE_RX_BYTES" },
+    "1011": { column: "NVLTX", name: "DCGM_FI_PROF_NVLINK_TX_BYTES" },
+    "1012": { column: "NVLRX", name: "DCGM_FI_PROF_NVLINK_RX_BYTES" },
+  };
+
+  private dmonColumn(field: string): string {
+    return DcgmiSimulator.DMON_FIELDS[field]?.column ?? `F${field}`;
+  }
+
+  /** DCGM prints floats to three decimals and unknown fields as N/A. */
+  private dmonValue(field: string, gpu: GPU): string {
+    const utilization = Math.round(gpu.utilization);
+
+    switch (field) {
+      case "100":
+        return String(gpu.clocksSM);
+      case "101":
+        return String(gpu.clocksMem);
+      case "150":
+        return String(Math.round(gpu.temperature));
+      case "155":
+        return gpu.powerDraw.toFixed(3);
+      case "190":
+        return utilization > 50 ? "0" : utilization > 10 ? "2" : "8";
+      case "203":
+        return String(utilization);
+      case "204":
+        return String(Math.round((gpu.memoryUsed / gpu.memoryTotal) * 100));
+      case "252":
+        return String(gpu.memoryUsed);
+      case "1001":
+      case "1002":
+        return (utilization / 100).toFixed(3);
+      case "1003":
+        return (utilization / 150).toFixed(3);
+      case "1004":
+        return (utilization / 120).toFixed(3);
+      case "1005":
+        return (utilization / 200).toFixed(3);
+      case "1009":
+      case "1010":
+      case "1011":
+      case "1012":
+        return String(Math.round(utilization * 1_000_000));
+      default:
+        return "N/A";
+    }
+  }
+
+  /** `dcgmi dmon --list`: long name, short column name and field id. */
+  private formatDmonFieldList(): string {
+    let output =
+      "______________________________________________________________\n";
+    output +=
+      "Long Name                         Short Name            Field Id\n";
+    output +=
+      "______________________________________________________________\n";
+
+    for (const [id, field] of Object.entries(DcgmiSimulator.DMON_FIELDS)) {
+      output += `${field.name.padEnd(34)}${field.column.padEnd(22)}${id}\n`;
+    }
+
+    return output;
   }
 }

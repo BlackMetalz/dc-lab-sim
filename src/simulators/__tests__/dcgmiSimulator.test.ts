@@ -355,31 +355,59 @@ describe("DcgmiSimulator", () => {
   });
 
   describe("Dmon Command", () => {
-    it("should handle dmon command", () => {
-      const parsed = parse("dcgmi dmon -g 0");
-      const result = simulator.execute(parsed, context);
+    it("requires the fields to monitor", async () => {
+      const result = await simulator.execute(parse("dcgmi dmon -g 0"), context);
 
-      // Dmon command returns success with monitoring output
-      expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("DCGM Device Monitor");
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("--field-id is required");
     });
 
-    it("should handle dmon with custom fields", () => {
-      const parsed = parse("dcgmi dmon -e 155,156");
-      const result = simulator.execute(parsed, context);
+    it("should handle dmon with custom fields", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon -e 150,155"),
+        context,
+      );
 
-      // Dmon with custom fields returns success
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("DCGM Device Monitor");
+      expect(result.output).toContain("#Entity");
+      // 150 is the GPU temperature and 155 the board power, per the DCGM
+      // field reference.
+      expect(result.output).toContain("TMPTR");
+      expect(result.output).toContain("POWER");
     });
 
-    it("should check dmon output exists", () => {
-      const parsed = parse("dcgmi dmon -g 0");
-      const result = simulator.execute(parsed, context);
+    it("should check dmon output exists", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon -e 203 -g 0"),
+        context,
+      );
 
-      // Dmon returns output with monitoring data
       expect(result.exitCode).toBe(0);
       expect(result.output.length).toBeGreaterThan(0);
+      expect(result.output).toContain("GPUTL");
+    });
+
+    it("rejects a field id that is not a number", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon -e power"),
+        context,
+      );
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("is not a valid field id");
+    });
+
+    it("lists the known fields with --list", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon --list"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("DCGM_FI_DEV_GPU_TEMP");
+      expect(result.output).toContain("TMPTR");
+      expect(result.output).toContain("150");
+      expect(result.output).toContain("DCGM_FI_DEV_POWER_USAGE");
     });
   });
 
@@ -433,29 +461,36 @@ describe("DcgmiSimulator", () => {
   });
 
   describe("GPU State Integration", () => {
-    it("should execute dmon command", () => {
-      const parsed = parse("dcgmi dmon -g 0");
-      const result = simulator.execute(parsed, context);
+    it("should execute dmon command", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon -e 203,204 -g 0"),
+        context,
+      );
 
-      // Dmon command returns success
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("DCGM Device Monitor");
+      expect(result.output).toContain("#Entity");
     });
 
-    it("should handle power monitoring", () => {
-      const parsed = parse("dcgmi dmon -g 0");
-      const result = simulator.execute(parsed, context);
+    it("should handle power monitoring", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon -e 155 -g 0"),
+        context,
+      );
 
-      // Power monitoring returns success
       expect(result.exitCode).toBe(0);
+      // Power prints to three decimals, as DCGM formats floating point.
+      expect(result.output).toMatch(/\d+\.\d{3}/);
     });
 
-    it("should handle memory monitoring", () => {
-      const parsed = parse("dcgmi dmon -e 155,156 -g 0");
-      const result = simulator.execute(parsed, context);
+    it("should handle memory monitoring", async () => {
+      const result = await simulator.execute(
+        parse("dcgmi dmon -e 204,252 -g 0"),
+        context,
+      );
 
-      // Memory monitoring with specific fields returns success
       expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("MCUTL");
+      expect(result.output).toContain("FBUSD");
     });
   });
 

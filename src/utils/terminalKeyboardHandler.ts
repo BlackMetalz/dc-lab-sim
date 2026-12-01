@@ -18,6 +18,13 @@ export interface KeyboardHandlerConfig {
   currentLine: string;
   currentNode: string;
   onExecute: (cmdLine: string) => void;
+  /**
+   * Interrupt whatever is running. Returns true when a command consumed the
+   * interrupt, in which case that command prints its own "^C" and reprompts.
+   */
+  onInterrupt?: () => boolean;
+  /** True while a command is running, so a second Enter is ignored. */
+  isExecuting?: () => boolean;
   onHistoryChange: (index: number) => void;
   onLineChange: (line: string) => void;
   onPrompt: () => void;
@@ -303,6 +310,11 @@ export function handleKeyboardInput(
 
   // Handle Enter
   if (code === 13) {
+    // A command is already running; a second Enter would interleave its
+    // output with a new prompt, so swallow it.
+    if (config.isExecuting?.()) {
+      return null;
+    }
     term.writeln("");
     onExecute(currentLine);
     return {
@@ -326,6 +338,16 @@ export function handleKeyboardInput(
 
   // Handle Ctrl+C
   if (code === 3) {
+    // A running command owns the interrupt: it stops, prints "^C" and
+    // reprompts itself. Reprompting here too would leave a stray prompt
+    // above its last line of output.
+    if (config.onInterrupt?.()) {
+      return {
+        currentLine: "",
+        historyIndex,
+      };
+    }
+
     term.writeln("^C");
     onPrompt();
     return {

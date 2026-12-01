@@ -19,6 +19,31 @@ export interface CommandContext {
   scenarioContext?: ScenarioContext;
   /** Optional cluster config override (for isolated execution) */
   cluster?: ClusterConfig;
+  /**
+   * Present when the terminal can show output as it is produced.
+   *
+   * Commands that run until interrupted -- `nvidia-smi dmon`, `dcgmi dmon`,
+   * `nvidia-smi -l` -- write each sample through this and wait between them,
+   * instead of returning every sample at once. Absent when nothing is there
+   * to stream into (unit tests, piped execution), in which case those
+   * commands fall back to emitting a fixed number of samples.
+   */
+  stream?: CommandStream;
+}
+
+/**
+ * A sink a long-running command writes to while it runs.
+ */
+export interface CommandStream {
+  /** Write text immediately. A trailing newline is not added. */
+  write(text: string): void;
+  /** True once the user interrupted the command with Ctrl+C. */
+  readonly aborted: boolean;
+  /**
+   * Wait between samples. Resolves early when the command is interrupted, so
+   * a loop only has to check `aborted` once per iteration.
+   */
+  sleep(ms: number): Promise<void>;
 }
 
 /**
