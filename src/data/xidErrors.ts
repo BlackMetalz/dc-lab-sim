@@ -305,13 +305,13 @@ export const XID_ERRORS: XIDError[] = [
       "Single-bit ECC errors accumulated on a memory row triggered the row retirement process.",
     action: [
       "No immediate action required",
-      "Monitor retired page count: nvidia-smi --query-gpu=retired_pages.count --format=csv",
+      "Monitor retired page count: nvidia-smi --query-gpu=retired_pages.sbe,retired_pages.dbe,retired_pages.pending --format=csv",
       "Schedule maintenance if retired page count grows rapidly",
       "Row remapping is a normal self-healing mechanism — single event is not alarming",
     ],
     examRelevance: "Medium",
     relatedCommands: [
-      "nvidia-smi --query-gpu=retired_pages.count --format=csv",
+      "nvidia-smi --query-gpu=retired_pages.sbe,retired_pages.dbe,retired_pages.pending --format=csv",
       "nvidia-smi -q -d ROW_REMAPPER",
     ],
   },
