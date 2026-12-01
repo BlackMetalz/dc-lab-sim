@@ -75,6 +75,7 @@ const COMMAND_LIST = [
   "  \x1b[36mmlxlink\x1b[0m         - Link diagnostics",
   "  \x1b[36mnvfwupd\x1b[0m         - Platform firmware update (BMC/Redfish)",
   "  \x1b[36mgds_stats\x1b[0m       - GPUDirect Storage cuFile statistics",
+  "  \x1b[36mnv\x1b[0m             - NVOS switch command line",
   "  \x1b[36mmlxfwreset\x1b[0m     - Load firmware without a reboot",
   "  \x1b[36mgdscheck\x1b[0m       - GPUDirect Storage platform check",
   "  \x1b[36mior\x1b[0m            - Parallel filesystem I/O benchmark",
