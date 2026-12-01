@@ -3,7 +3,7 @@
   "title": "HPC Cluster Simulator Command Documentation Index",
   "version": "1.0.0",
   "generated": "2026-02-04T05:21:11.339220",
-  "total_commands": 215,
+  "total_commands": 216,
   "categories": {
     "gpu_management": {
       "description": "GPU monitoring and management tools",
@@ -875,7 +875,7 @@
     },
     "storage": {
       "description": "Storage and filesystem tools",
-      "command_count": 10,
+      "command_count": 11,
       "commands": [
         {
           "name": "dd",
@@ -956,6 +956,14 @@
           "has_subcommands": false,
           "state_domains_read": ["storage_local_state"],
           "state_domains_write": ["storage_local_state"]
+        },
+        {
+          "name": "gds_stats",
+          "file": "storage/gds_stats.json",
+          "description": "GPUDirect Storage per-process statistics tool. gds_stats attaches to a running process and prints the cuFile counters it has accumulated: total read and write volume, bandwidth and latency, the read/w",
+          "has_subcommands": false,
+          "state_domains_read": ["gpu_process_state"],
+          "state_domains_write": []
         }
       ]
     },

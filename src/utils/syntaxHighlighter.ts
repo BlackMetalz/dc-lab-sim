@@ -132,6 +132,7 @@ const KNOWN_COMMANDS = new Set([
   "gpu-burn",
   "nvlink-audit",
   "nvfwupd",
+  "gds_stats",
   "mlxfwmanager",
   "hostnamectl",
   "timedatectl",

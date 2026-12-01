@@ -118,6 +118,7 @@ export const TERMINAL_COMMANDS = new Set<string>([
   "df",
   "mount",
   "lfs",
+  "gds_stats",
 
   // Cluster / NeMo
   "clusterkit",

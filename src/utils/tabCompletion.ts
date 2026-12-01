@@ -114,6 +114,7 @@ export const AVAILABLE_COMMANDS: string[] = [
   "mount",
   "df",
   "lsblk",
+  "gds_stats",
 
   // PCI
   "lspci",
@@ -261,7 +262,8 @@ export const COMMAND_SUBCOMMANDS: Record<string, string[]> = {
     "softwareimage",
   ],
   mlxconfig: ["-d", "-q", "query", "set", "reset"],
-  mlxlink: ["-d", "-m", "-p", "-c", "-e"],
+  mlxlink: ["-d", "-m", "-p", "-c", "-e", "--show_fec", "--show_counters"],
+  gds_stats: ["-p", "-l", "-h", "-v"],
   nvfwupd: [
     "-t",
     "-o",

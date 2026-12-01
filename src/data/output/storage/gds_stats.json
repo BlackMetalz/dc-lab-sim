@@ -1,0 +1,112 @@
+{
+  "command": "gds_stats",
+  "category": "storage",
+  "description": "GPUDirect Storage per-process statistics tool. gds_stats attaches to a running process and prints the cuFile counters it has accumulated: total read and write volume, bandwidth and latency, the read/write size histogram, and a per-GPU breakdown that includes the POSIX compatibility-path counters. It is the tool that answers whether a workload is really taking the direct GPU path or quietly falling back to a bounce buffer through system memory.",
+  "synopsis": "gds_stats -p <pid> [-l <level>]",
+  "version_documented": "CUDA 12.x / GDS 1.9",
+  "source_urls": [
+    "https://docs.nvidia.com/gpudirect-storage/troubleshooting-guide/displaying-gds-nvidia-fs-driver-statistics.html",
+    "https://docs.nvidia.com/gpudirect-storage/troubleshooting-guide/index.html"
+  ],
+  "installation": {
+    "package": "nvidia-gds",
+    "notes": "Installed with the CUDA toolkit at /usr/local/cuda-x.y/tools/gds_stats. Requires the nvidia-fs kernel module and a cuFile-enabled application."
+  },
+  "global_options": [
+    {
+      "short": "-p",
+      "long": "--pid",
+      "description": "Process id to read cuFile statistics from. Required.",
+      "arguments": "PID",
+      "argument_type": "integer",
+      "required": true,
+      "example": "gds_stats -p 10000"
+    },
+    {
+      "short": "-l",
+      "long": "--level",
+      "description": "Statistics level: 1 prints the global summary, 2 adds the per-GPU breakdown, 3 adds the read/write size histogram and the buffer and RDMA pools.",
+      "arguments": "LEVEL",
+      "argument_type": "integer",
+      "example": "gds_stats -p 10000 -l 3"
+    },
+    {
+      "short": "-h",
+      "long": "--help",
+      "description": "Display usage information"
+    },
+    {
+      "short": "-v",
+      "long": "--version",
+      "description": "Display the gds_stats version"
+    }
+  ],
+  "output_formats": {
+    "default": "Plain text sections: GLOBAL STATS, then READ-WRITE SIZE HISTOGRAM, PER_GPU STATS, PER_GPU POOL BUFFER STATS, PER_GPU POSIX POOL BUFFER STATS and PER_GPU RDMA STATS as the level allows."
+  },
+  "exit_codes": [
+    {
+      "code": 0,
+      "meaning": "Success - statistics printed"
+    },
+    {
+      "code": 1,
+      "meaning": "Error - the pid is missing or invalid, or the process has no cuFile statistics"
+    }
+  ],
+  "common_usage_patterns": [
+    {
+      "description": "Print every statistics section for a running cuFile process",
+      "command": "gds_stats -p 10000 -l 3",
+      "output_example": "cuFile STATS VERSION : 4\nGLOBAL STATS:\nTotal Files: 1\nTotal Read Errors : 0\nTotal Read Size (MiB): 61440\nRead BandWidth (GiB/s): 4.800000\nAvg Read Latency (us): 1020\nTotal Write Errors : 0\nTotal Write Size (MiB): 6144\nWrite BandWidth (GiB/s): 0.480000\nAvg Write Latency (us): 1224\nREAD-WRITE SIZE HISTOGRAM :\n0-4(KiB): 0 0\n...\n1024-2048(KiB): 7680 0\n...\nPER_GPU STATS\nGPU 0 Read: bw=4.800000 util(%)=75 n=7680 posix=0 unalign=0 dr=0 r_sparse=0 r_inline=0 err=0 MiB=61440 Write: bw=0.480000 util(%)=7 n=768 posix=0 unalign=0 dr=0 err=0 MiB=6144 BufRegister: n=7680 err=0 free=0 MiB=61440\nPER_GPU POOL BUFFER STATS:\nGPU : 0 pool_size_MiB : 7 usage : 1/7 used_MiB : 1\nPER_GPU POSIX POOL BUFFER STATS:\nGPU 0 4(KiB) :0/0 1024(KiB) :0/0 16384(KiB) :0/0\nPER_GPU RDMA STATS:\nGPU 0000:17:00.0 :\nRDMA MRSTATS:\npeer name        nr_mrs      mr_size(MiB)",
+      "requires_root": false
+    },
+    {
+      "description": "Print only the global summary for a process",
+      "command": "gds_stats -p 10000 -l 1",
+      "output_example": "cuFile STATS VERSION : 4\nGLOBAL STATS:\nTotal Files: 1\nTotal Read Errors : 0\nTotal Read Size (MiB): 61440\nRead BandWidth (GiB/s): 4.800000\nAvg Read Latency (us): 1020\nTotal Write Errors : 0\nTotal Write Size (MiB): 6144\nWrite BandWidth (GiB/s): 0.480000\nAvg Write Latency (us): 1224",
+      "requires_root": false
+    }
+  ],
+  "error_messages": [
+    {
+      "message": "gds_stats: no cuFile statistics for pid <pid>.",
+      "meaning": "The process is not running, or it never opened a file through cuFile",
+      "resolution": "Check the pid with 'ps aux'. Only a process that uses the cuFile API has statistics to report."
+    },
+    {
+      "message": "gds_stats: \"<value>\" is not a valid stats level.",
+      "meaning": "-l was given something other than 1, 2 or 3",
+      "resolution": "Use -l 1, -l 2 or -l 3."
+    }
+  ],
+  "interoperability": {
+    "related_commands": [
+      "gdscheck -p",
+      "nvidia-smi",
+      "ps aux",
+      "cat /proc/driver/nvidia-fs/stats"
+    ],
+    "uses_library": ["cuFile (libcufile)", "nvidia-fs kernel module"],
+    "notes": "gds_stats reports per-process counters; /proc/driver/nvidia-fs/stats reports the system-wide driver counters. The library only keeps per-process counters when profile.cufile_stats is non-zero in /etc/cufile.json."
+  },
+  "permissions": {
+    "read_operations": "Reading another user's process statistics requires matching privileges; root can read any process.",
+    "write_operations": "gds_stats is read-only."
+  },
+  "limitations": [
+    "Reports nothing when profile.cufile_stats is 0 in /etc/cufile.json, because the library never recorded the counters.",
+    "Only covers processes that use the cuFile API; ordinary POSIX I/O is invisible to it.",
+    "The per-GPU posix counter is the signal that GDS fell back to the compatibility path; a non-zero value means those I/Os bounced through system memory."
+  ],
+  "state_interactions": {
+    "reads_from": [
+      {
+        "state_domain": "gpu_process_state",
+        "fields": ["pid", "gpu_id", "utilization"],
+        "description": "Resolves the pid to the GPU process driving the I/O"
+      }
+    ],
+    "writes_to": []
+  }
+}

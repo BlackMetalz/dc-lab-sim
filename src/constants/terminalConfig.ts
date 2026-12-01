@@ -74,6 +74,7 @@ const COMMAND_LIST = [
   "  \x1b[36mmlxconfig\x1b[0m       - BlueField/ConnectX configuration",
   "  \x1b[36mmlxlink\x1b[0m         - Link diagnostics",
   "  \x1b[36mnvfwupd\x1b[0m         - Platform firmware update (BMC/Redfish)",
+  "  \x1b[36mgds_stats\x1b[0m       - GPUDirect Storage cuFile statistics",
   "  \x1b[36mmlxcables\x1b[0m       - Cable information",
   "  \x1b[36mmlxup\x1b[0m           - Firmware updates",
   "  \x1b[36mbcm\x1b[0m, \x1b[36mbcm-node\x1b[0m   - Base Command Manager",
