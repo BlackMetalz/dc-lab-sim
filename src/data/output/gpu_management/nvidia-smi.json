@@ -97,6 +97,11 @@
       "example": "nvidia-smi --query-gpu=gpu_name,memory.total,memory.used --format=csv"
     },
     {
+      "long": "--help-query-gpu",
+      "description": "List every property that --query-gpu accepts, with a short description of each",
+      "example": "nvidia-smi --help-query-gpu"
+    },
+    {
       "long": "--query-supported-clocks=",
       "description": "Query available clock frequencies for the GPU",
       "arguments": "PROPERTIES",
@@ -129,7 +134,7 @@
     },
     {
       "long": "--format=",
-      "description": "Specify output format for query commands",
+      "description": "Comma separated list of format options for the query switches: csv (comma separated values, MANDATORY), noheader (skip the column header line), nounits (do not print units for numerical values). There is no json or xml value; use -x/--xml-format for XML.",
       "arguments": "FORMAT",
       "argument_type": "string",
       "example": "nvidia-smi --query-gpu=name --format=csv,noheader,nounits"

@@ -12,6 +12,14 @@ import {
   DISPLAY_FORMATTERS,
   getThermalThresholds,
 } from "@/simulators/nvidiaSmiFormatters";
+import {
+  COMPUTE_APPS_QUERY_FIELD_INDEX,
+  GPU_QUERY_FIELDS,
+  GPU_QUERY_FIELD_INDEX,
+  REMAPPED_ROWS_QUERY_FIELDS,
+  REMAPPED_ROWS_QUERY_FIELD_INDEX,
+  type QueryFieldSpec,
+} from "@/simulators/nvidiaSmiQueryFields";
 import { applyRemediation } from "@/utils/remediationEngine";
 import {
   NVLINK_BW_MODES,
@@ -33,6 +41,19 @@ import {
   type NvlinkSelection,
   type NvlinkSettings,
 } from "@/simulators/nvidiaSmiNvlink";
+
+/**
+ * nvidia-smi's generic rejection for a malformed argument combination, used for
+ * every --format violation: "csv" is mandatory and json/xml are not values it
+ * accepts.
+ */
+const INVALID_ARGS_ERROR =
+  "Invalid combination of input arguments. Please run 'nvidia-smi -h' for help.";
+
+interface QueryFormatOptions {
+  noHeader: boolean;
+  noUnits: boolean;
+}
 
 function getArchitecture(systemType?: string): string {
   if (!systemType) return "Ampere";
@@ -80,6 +101,11 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       { long: "pm" },
       { long: "query-gpu" },
       { long: "query-compute-apps" },
+      { long: "query-remapped-rows" },
+      { long: "query-retired-pages" },
+      { long: "query-supported-clocks" },
+      { long: "query-accounted-apps" },
+      { long: "help-query-gpu" },
       { long: "format" },
       { short: "e", long: "ecc-config" },
       { short: "p", long: "reset-ecc-errors" },
@@ -353,15 +379,15 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       return this.handleListGPUs(context);
     }
 
-    // Handle --query-gpu flag (CSV format queries)
-    const queryGpuValue = this.getFlagString(parsed, ["query-gpu"]);
-    if (queryGpuValue) {
-      // Filter out GPUs with XID 79
-      const visibleGPUs = node.gpus.filter(
-        (gpu) => !this.hasGPUFallenOffBus(gpu),
-      );
-      const modifiedNode = { ...node, gpus: visibleGPUs };
-      return this.handleQueryGpu(queryGpuValue, modifiedNode, parsed);
+    // Handle --help-query-gpu (list the fields --query-gpu accepts)
+    if (parsed.flags.has("help-query-gpu")) {
+      return this.handleHelpQueryGpu();
+    }
+
+    // Handle the CSV query options (--query-gpu and friends)
+    const csvQuery = this.handleCsvQuery(parsed, node);
+    if (csvQuery) {
+      return csvQuery;
     }
 
     // Handle -d/--display flag for selective information display
@@ -532,353 +558,247 @@ export class NvidiaSmiSimulator extends BaseSimulator {
   }
 
   /**
-   * Handle --query-gpu flag for CSV format queries
-   * Supports common fields like: mig.mode.current, mig.mode.pending, memory.total, etc.
+   * nvidia-smi's CSV query options (--query-gpu, --query-compute-apps,
+   * --query-remapped-rows). They share one --format contract, so presence
+   * detection, format parsing and rendering all run through this path.
+   *
+   * Returns null when the command line carries no query option.
    */
-  private handleQueryGpu(
-    fields: string,
-    node: { gpus: GPU[] },
+  private handleCsvQuery(
     parsed: ParsedCommand,
-  ): CommandResult {
-    const fieldList = fields.split(",").map((f) => f.trim());
-    const formatValue = this.getFlagString(parsed, ["format"]) || "csv";
-    const isNoHeader = formatValue.includes("noheader");
-
-    // Validate all fields first - check for invalid metrics
-    const invalidFields: string[] = [];
-    for (const field of fieldList) {
-      if (!this.isValidQueryField(field)) {
-        invalidFields.push(field);
+    node: DGXNode,
+  ): CommandResult | null {
+    // Declared in nvidia-smi.json, so the flag validator accepts them; without
+    // a handler they used to fall through to the default GPU table, which is
+    // worse than saying so.
+    for (const option of [
+      "query-supported-clocks",
+      "query-accounted-apps",
+      "query-retired-pages",
+    ]) {
+      if (parsed.flags.has(option)) {
+        return this.createError(
+          `nvidia-smi: --${option} is not implemented in this simulator.\n` +
+            `Supported query options: --query-gpu, --query-compute-apps, --query-remapped-rows.`,
+        );
       }
     }
-    if (invalidFields.length > 0) {
-      return this.createError(
-        `Invalid or unsupported query field(s): ${invalidFields.join(", ")}\n` +
-          `Run 'nvidia-smi --help-query-gpu' for a list of valid fields.`,
+
+    const hasQueryGpu = parsed.flags.has("query-gpu");
+    const hasComputeApps = parsed.flags.has("query-compute-apps");
+    const hasRemappedRows = parsed.flags.has("query-remapped-rows");
+
+    if (!hasQueryGpu && !hasComputeApps && !hasRemappedRows) {
+      return null;
+    }
+
+    // Query options cannot be combined with each other or with -q/-x.
+    const combined =
+      [hasQueryGpu, hasComputeApps, hasRemappedRows].filter(Boolean).length > 1;
+    if (
+      combined ||
+      this.hasAnyFlag(parsed, ["q", "query", "x", "xml-format"])
+    ) {
+      return this.createError(INVALID_ARGS_ERROR);
+    }
+
+    const format = this.parseQueryFormat(parsed);
+    if ("error" in format) {
+      return format.error;
+    }
+
+    // -i/--id narrows every query option to the selected GPU(s).
+    const selection = this.selectQueryGpus(parsed, node);
+    if ("error" in selection) {
+      return selection.error;
+    }
+    const gpus = selection.gpus;
+
+    if (hasQueryGpu) {
+      const fields = this.getFlagString(parsed, ["query-gpu"]);
+      // "count" reports the GPUs in the system, so it must not shrink with -i.
+      const gpuCount = node.gpus.filter(
+        (gpu) => !this.hasGPUFallenOffBus(gpu),
+      ).length;
+      return this.renderCsvQuery(
+        fields,
+        GPU_QUERY_FIELD_INDEX,
+        gpus.map((gpu) => ({ gpu, node, gpuCount })),
+        format.options,
       );
     }
 
-    // Build header row
-    const headers = fieldList.map((f) => {
-      // Convert field name to display header (remove dots, capitalize)
-      return f
-        .split(".")
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" ");
-    });
+    if (hasRemappedRows) {
+      const fields =
+        this.getFlagString(parsed, ["query-remapped-rows"]) ||
+        // Bare --query-remapped-rows reports the whole row-remapper record.
+        REMAPPED_ROWS_QUERY_FIELDS.map((f) => f.name).join(",");
+      return this.renderCsvQuery(
+        fields,
+        REMAPPED_ROWS_QUERY_FIELD_INDEX,
+        gpus.map((gpu) => ({ gpu })),
+        format.options,
+      );
+    }
+
+    // --query-compute-apps. This cluster runs no compute processes (the default
+    // table reports "No running processes found"), so the header is printed with
+    // no data rows, exactly as nvidia-smi does on an idle node.
+    const fields = this.getFlagString(parsed, ["query-compute-apps"]);
+    return this.renderCsvQuery(
+      fields,
+      COMPUTE_APPS_QUERY_FIELD_INDEX,
+      [],
+      format.options,
+    );
+  }
+
+  /**
+   * Parse --format. nvidia-smi takes a comma separated list in which csv is
+   * mandatory and the only other accepted options are noheader and nounits;
+   * there is no json or xml value for --format (XML is -x/--xml-format).
+   */
+  private parseQueryFormat(
+    parsed: ParsedCommand,
+  ): { options: QueryFormatOptions } | { error: CommandResult } {
+    const raw = this.getFlag(parsed, ["format"]);
+
+    // Missing --format, or --format with no value, is an argument error:
+    // "csv" is mandatory for every query option.
+    if (typeof raw !== "string" || raw.trim() === "") {
+      return { error: this.createError(INVALID_ARGS_ERROR) };
+    }
+
+    const tokens = raw
+      .split(",")
+      .map((token) => token.trim().toLowerCase())
+      .filter((token) => token.length > 0);
+
+    const unknown = tokens.filter(
+      (token) => !["csv", "noheader", "nounits"].includes(token),
+    );
+    if (unknown.length > 0 || !tokens.includes("csv")) {
+      return { error: this.createError(INVALID_ARGS_ERROR) };
+    }
+
+    return {
+      options: {
+        noHeader: tokens.includes("noheader"),
+        noUnits: tokens.includes("nounits"),
+      },
+    };
+  }
+
+  /** Apply -i/--id to a query, skipping GPUs that have fallen off the bus. */
+  private selectQueryGpus(
+    parsed: ParsedCommand,
+    node: DGXNode,
+  ): { gpus: GPU[] } | { error: CommandResult } {
+    const visibleGPUs = node.gpus.filter(
+      (gpu) => !this.hasGPUFallenOffBus(gpu),
+    );
+
+    const gpuIdStr = this.getFlagString(parsed, ["i", "id"]);
+    if (!gpuIdStr) {
+      return { gpus: visibleGPUs };
+    }
+
+    const validationError = this.validateGpuIndexString(gpuIdStr, node);
+    if (validationError) {
+      return { error: validationError };
+    }
+
+    const targetGpuId = parseInt(gpuIdStr);
+    const target = node.gpus.find((gpu) => gpu.id === targetGpuId);
+    if (target && this.hasGPUFallenOffBus(target)) {
+      return {
+        error: this.createError(
+          `Unable to query GPU ${targetGpuId}: GPU has fallen off the bus (XID 79).\n` +
+            `Check 'dmesg | grep -i xid' for details. GPU reset or system reboot may be required.`,
+        ),
+      };
+    }
+
+    return { gpus: visibleGPUs.filter((gpu) => gpu.id === targetGpuId) };
+  }
+
+  /**
+   * Render one CSV query. The header echoes each field as it was requested and
+   * appends the unit annotation ("memory.total [MiB]"); values carry the unit
+   * too unless --format includes nounits.
+   */
+  private renderCsvQuery<TRow>(
+    fields: string,
+    index: Map<string, QueryFieldSpec<TRow>>,
+    rows: TRow[],
+    options: QueryFormatOptions,
+  ): CommandResult {
+    const requested = fields
+      .split(",")
+      .map((field) => field.trim())
+      .filter((field) => field.length > 0);
+
+    if (requested.length === 0) {
+      return this.createError(INVALID_ARGS_ERROR);
+    }
+
+    // nvidia-smi stops at the first field it does not recognise.
+    const resolved: QueryFieldSpec<TRow>[] = [];
+    for (const field of requested) {
+      const spec = index.get(field.toLowerCase());
+      if (!spec) {
+        return this.createError(
+          `Field "${field}" is not a valid field to query.\n` +
+            `Run 'nvidia-smi --help-query-gpu' for a list of valid fields.`,
+        );
+      }
+      resolved.push(spec);
+    }
 
     let output = "";
-    if (!isNoHeader) {
-      output += headers.join(", ") + "\n";
+    if (!options.noHeader) {
+      output +=
+        requested
+          .map((field, i) => {
+            const unit = resolved[i].unit;
+            return unit
+              ? `${field.toLowerCase()} [${unit}]`
+              : field.toLowerCase();
+          })
+          .join(", ") + "\n";
     }
 
-    // Build data rows for each GPU
-    for (const gpu of node.gpus) {
-      const values = fieldList.map((field) =>
-        this.getGpuFieldValue(gpu, field),
-      );
-      output += values.join(", ") + "\n";
+    for (const row of rows) {
+      output +=
+        resolved
+          .map((spec) => {
+            const value = spec.value(row);
+            return spec.unit && !options.noUnits
+              ? `${value} ${spec.unit}`
+              : value;
+          })
+          .join(", ") + "\n";
     }
 
     return this.createSuccess(output);
   }
 
-  /**
-   * Check if a query field is valid/supported
-   */
-  private isValidQueryField(field: string): boolean {
-    const validFields = new Set([
-      "driver_version",
-      "cuda_version",
-      "vbios_version",
-      "serial",
-      "gpu_name",
-      "name",
-      "gpu_uuid",
-      "uuid",
-      "index",
-      "gpu_bus_id",
-      "pci.bus_id",
-      "mig.mode.current",
-      "mig.mode.pending",
-      "memory.total",
-      "memory.used",
-      "memory.free",
-      "memory.reserved",
-      "utilization.gpu",
-      "utilization.memory",
-      "temperature.gpu",
-      "temperature.memory",
-      "power.draw",
-      "power.limit",
-      "power.default_limit",
-      "power.max_limit",
-      "clocks.current.graphics",
-      "clocks.current.sm",
-      "clocks.current.memory",
-      "clocks.max.graphics",
-      "clocks.max.sm",
-      "clocks.max.memory",
-      "pcie.link.gen.current",
-      "pcie.link.gen.max",
-      "pcie.link.width.current",
-      "pcie.link.width.max",
-      "fan.speed",
-      "pstate",
-      "compute_mode",
-      "persistence_mode",
-      "ecc.mode.current",
-      "ecc.errors.corrected.volatile.total",
-      "ecc.errors.uncorrected.volatile.total",
-      "ecc.errors.corrected.aggregate.total",
-      "ecc.errors.uncorrected.aggregate.total",
-      "retired_pages.pending",
-      "retired_pages.sbe",
-      "retired_pages.dbe",
-      "timestamp",
-      "nvlink.link0.state",
-      "nvlink.link1.state",
-      "nvlink.link2.state",
-      "nvlink.link3.state",
-      "nvlink.link4.state",
-      "nvlink.link5.state",
-    ]);
-    return validFields.has(field.toLowerCase());
-  }
+  /** --help-query-gpu: every field --query-gpu accepts, with its description. */
+  private handleHelpQueryGpu(): CommandResult {
+    const width = GPU_QUERY_FIELDS.reduce(
+      (max, field) => Math.max(max, field.name.length),
+      0,
+    );
 
-  /**
-   * Get a specific field value from a GPU for --query-gpu output
-   */
-  private getGpuFieldValue(gpu: GPU, field: string): string {
-    const node = this.getNode({
-      currentNode: "",
-      currentPath: "",
-      environment: {},
-      history: [],
-    });
-    const driverVersion = node?.nvidiaDriverVersion || "535.129.03";
-
-    switch (field.toLowerCase()) {
-      // Driver & System Info
-      case "driver_version":
-        return driverVersion;
-      case "cuda_version":
-        return node?.cudaVersion || "12.2";
-      case "vbios_version":
-        return "96.00.89.00.01";
-      case "serial":
-        return gpu.uuid.split("-")[1] || "N/A";
-
-      // GPU Identification
-      case "gpu_name":
-      case "name":
-        return gpu.name;
-      case "gpu_uuid":
-      case "uuid":
-        return gpu.uuid;
-      case "index":
-        return gpu.id.toString();
-      case "gpu_bus_id":
-      case "pci.bus_id":
-        return gpu.pciAddress;
-
-      // MIG Mode
-      case "mig.mode.current":
-        return gpu.migMode ? "Enabled" : "Disabled";
-      case "mig.mode.pending":
-        return gpu.migMode ? "Enabled" : "Disabled";
-
-      // Memory
-      case "memory.total":
-        return `${gpu.memoryTotal} MiB`;
-      case "memory.used":
-        return `${gpu.memoryUsed} MiB`;
-      case "memory.free":
-        return `${gpu.memoryTotal - gpu.memoryUsed} MiB`;
-      case "memory.reserved":
-        return `${Math.round(gpu.memoryTotal * 0.02)} MiB`;
-
-      // Utilization
-      case "utilization.gpu":
-        return `${Math.round(gpu.utilization)} %`;
-      case "utilization.memory":
-        return `${Math.round((gpu.memoryUsed / gpu.memoryTotal) * 100)} %`;
-      case "utilization.encoder":
-        return `${Math.floor(Math.random() * 10)} %`;
-      case "utilization.decoder":
-        return `${Math.floor(Math.random() * 5)} %`;
-
-      // Temperature
-      case "temperature.gpu":
-        return `${Math.round(gpu.temperature)}`;
-      case "temperature.memory":
-        return `${Math.round(gpu.temperature + 5)}`;
-      case "temperature.gpu_tlimit":
-        return "83";
-      case "temperature.memory_max":
-        return "95";
-
-      // Power
-      case "power.draw":
-        return `${Math.round(gpu.powerDraw)} W`;
-      case "power.draw.average":
-        return `${Math.round(gpu.powerDraw * 0.95)} W`;
-      case "power.draw.instant":
-        return `${Math.round(gpu.powerDraw + (Math.random() - 0.5) * 10)} W`;
-      case "power.limit":
-        return `${Math.round(gpu.powerLimit)} W`;
-      case "power.default_limit":
-        return `${Math.round(gpu.powerLimit)} W`;
-      case "power.min_limit":
-        return `${Math.round(gpu.powerLimit * 0.5)} W`;
-      case "power.max_limit": {
-        // SXM form factor: max = TDP. PCIe: allow slight headroom.
-        const isSXMQuery = gpu.type?.includes("SXM") || false;
-        const maxLimitQuery = isSXMQuery
-          ? gpu.powerLimit
-          : gpu.powerLimit * 1.05;
-        return `${Math.round(maxLimitQuery)} W`;
+    let output = `List of valid properties to query for the switch "--query-gpu":\n\n`;
+    for (const field of GPU_QUERY_FIELDS) {
+      output += `"${field.name}"${" ".repeat(width - field.name.length)}  ${field.description}\n`;
+      for (const alias of field.aliases ?? []) {
+        output += `"${alias}"${" ".repeat(Math.max(0, width - alias.length))}  Alias for "${field.name}"\n`;
       }
-      case "power.management":
-        return "Supported";
-      case "enforced.power.limit":
-        return `${Math.round(gpu.powerLimit)} W`;
-
-      // PCIe
-      case "pci.domain":
-        return "0x0000";
-      case "pci.bus":
-        return gpu.pciAddress.split(":")[0] || "00";
-      case "pci.device":
-        return gpu.pciAddress.split(":")[1]?.split(".")[0] || "00";
-      case "pci.device_id":
-        return "0x233010DE";
-      case "pci.sub_device_id":
-        return "0x16C110DE";
-      case "pci.link.gen.current":
-        return "4";
-      case "pci.link.gen.max":
-        return "4";
-      case "pci.link.gen.gpucurrent":
-        return "4";
-      case "pci.link.gen.gpumax":
-        return "4";
-      case "pci.link.width.current":
-        return "16";
-      case "pci.link.width.max":
-        return "16";
-
-      // Clocks
-      case "clocks.current.graphics":
-      case "clocks.current.sm":
-      case "clocks.sm":
-        return `${gpu.clocksSM} MHz`;
-      case "clocks.current.memory":
-      case "clocks.mem":
-        return `${gpu.clocksMem} MHz`;
-      case "clocks.current.video":
-        return `${Math.round(gpu.clocksSM * 0.9)} MHz`;
-      case "clocks.max.graphics":
-      case "clocks.max.sm":
-        return `${Math.round(gpu.clocksSM * 1.2)} MHz`;
-      case "clocks.max.memory":
-      case "clocks.max.mem":
-        return `${Math.round(gpu.clocksMem * 1.1)} MHz`;
-      case "clocks.applications.graphics":
-        return `${gpu.clocksSM} MHz`;
-      case "clocks.applications.memory":
-        return `${gpu.clocksMem} MHz`;
-
-      // ECC
-      case "ecc.mode.current":
-        return gpu.eccEnabled ? "Enabled" : "Disabled";
-      case "ecc.mode.pending":
-        return gpu.eccEnabled ? "Enabled" : "Disabled";
-      case "ecc.errors.corrected.volatile.device_memory":
-        return gpu.eccErrors.singleBit.toString();
-      case "ecc.errors.corrected.volatile.dram":
-        return gpu.eccErrors.singleBit.toString();
-      case "ecc.errors.corrected.volatile.sram":
-        return "0";
-      case "ecc.errors.corrected.volatile.total":
-        return gpu.eccErrors.singleBit.toString();
-      case "ecc.errors.corrected.aggregate.device_memory":
-        return gpu.eccErrors.aggregated.singleBit.toString();
-      case "ecc.errors.corrected.aggregate.dram":
-        return gpu.eccErrors.aggregated.singleBit.toString();
-      case "ecc.errors.corrected.aggregate.sram":
-        return "0";
-      case "ecc.errors.corrected.aggregate.total":
-        return gpu.eccErrors.aggregated.singleBit.toString();
-      case "ecc.errors.uncorrected.volatile.device_memory":
-        return gpu.eccErrors.doubleBit.toString();
-      case "ecc.errors.uncorrected.volatile.dram":
-        return gpu.eccErrors.doubleBit.toString();
-      case "ecc.errors.uncorrected.volatile.sram":
-        return "0";
-      case "ecc.errors.uncorrected.volatile.total":
-        return gpu.eccErrors.doubleBit.toString();
-      case "ecc.errors.uncorrected.aggregate.device_memory":
-        return gpu.eccErrors.aggregated.doubleBit.toString();
-      case "ecc.errors.uncorrected.aggregate.dram":
-        return gpu.eccErrors.aggregated.doubleBit.toString();
-      case "ecc.errors.uncorrected.aggregate.sram":
-        return "0";
-      case "ecc.errors.uncorrected.aggregate.total":
-        return gpu.eccErrors.aggregated.doubleBit.toString();
-
-      // Retired Pages
-      case "retired_pages.single_bit_ecc.count":
-      case "retired_pages.sbe":
-        return Math.floor(gpu.eccErrors.aggregated.singleBit / 10).toString();
-      case "retired_pages.double_bit.count":
-      case "retired_pages.dbe":
-        return gpu.eccErrors.aggregated.doubleBit.toString();
-      case "retired_pages.pending":
-        return gpu.eccErrors.doubleBit > 0 ? "Yes" : "No";
-
-      // Compute & Display Mode
-      case "compute_mode":
-        return "Default";
-      case "display_mode":
-        return "Disabled";
-      case "display_active":
-        return "Disabled";
-      case "persistence_mode":
-        return gpu.persistenceMode ? "Enabled" : "Disabled";
-
-      // Performance State
-      case "pstate":
-        return gpu.utilization > 50 ? "P0" : gpu.utilization > 10 ? "P2" : "P8";
-      case "performance_state":
-        return gpu.utilization > 50 ? "P0" : gpu.utilization > 10 ? "P2" : "P8";
-
-      // Fan
-      case "fan.speed":
-        return `${Math.min(100, Math.round(30 + gpu.temperature * 0.7))} %`;
-
-      // Count/timestamp
-      case "count":
-        return node?.gpus.length.toString() || "8";
-      case "timestamp":
-        return new Date().toISOString();
-
-      // NVLink
-      case "nvlink.link0.state":
-      case "nvlink.link1.state":
-      case "nvlink.link2.state":
-      case "nvlink.link3.state":
-        return gpu.nvlinks.length > 0 ? "Active" : "Inactive";
-
-      // Accounting mode
-      case "accounting.mode":
-        return "Disabled";
-      case "accounting.buffer_size":
-        return "4000";
-
-      default:
-        return "[Not Supported]";
     }
+    output += `\nUse --format=csv[,noheader][,nounits] to select the output format.\n`;
+    return this.createSuccess(output);
   }
 
   /**
