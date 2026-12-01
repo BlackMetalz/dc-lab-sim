@@ -329,11 +329,95 @@ describe("BenchmarkSimulator", () => {
       const result = simulator.execute(parsed, context);
 
       expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("HPLinpack 2.3");
       expect(result.output).toContain(
-        "HPL - High-Performance Linpack Benchmark",
+        "T/V                N    NB     P     Q               Time                 Gflops",
       );
-      expect(result.output).toContain("Configuration:");
-      expect(result.output).toContain("RESULTS");
+      expect(result.output).toContain("End of Tests.");
+    });
+
+    it("prints the result line and the residual check as two separate things", () => {
+      const result = simulator.execute(parse("hpl"), context);
+
+      // The result line carries the problem parameters and the measured rate.
+      const resultLine = result.output
+        .split("\n")
+        .find((line) => line.startsWith("WR11C2R4"));
+      expect(resultLine).toBeDefined();
+      expect(resultLine).toMatch(
+        /WR11C2R4\s+\d+\s+256\s+\d+\s+\d+\s+[\d.]+\s+[\d.]+e[+-]\d+/,
+      );
+
+      // The residual line is the validity check, and it is what PASSED refers to.
+      expect(result.output).toContain(
+        "||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=",
+      );
+      expect(result.output).toContain("...... ");
+      expect(result.output).toContain("PASSED");
+      expect(result.output).toContain(
+        "1 tests completed and passed residual checks,",
+      );
+    });
+
+    it("explains the parameters HPL itself documents", () => {
+      const result = simulator.execute(parse("hpl"), context);
+
+      for (const line of [
+        "T/V    : Wall time / encoded variant.",
+        "N      : The order of the coefficient matrix A.",
+        "NB     : The partitioning blocking factor.",
+        "P      : The number of process rows.",
+        "Q      : The number of process columns.",
+        "Gflops : Rate of execution for solving the linear system.",
+      ]) {
+        expect(result.output, line).toContain(line);
+      }
+      expect(result.output).toContain(
+        "Computational tests pass if scaled residuals are less than                16.0",
+      );
+    });
+
+    it("keeps the theoretical peak out of HPL's own report", () => {
+      const result = simulator.execute(parse("hpl"), context);
+
+      const report = result.output.slice(
+        0,
+        result.output.indexOf("[simulator]"),
+      );
+      // HPL never prints a peak or an efficiency; those belong to the note.
+      expect(report).not.toContain("Theoretical Peak");
+      expect(report).not.toContain("Efficiency");
+      expect(result.output).toContain(
+        "PASSED above is the scaled residual check",
+      );
+    });
+
+    it("builds a process grid that covers every rank", () => {
+      const result = simulator.execute(
+        parse("hpl --nodes 2 --gpus-per-node 8"),
+        context,
+      );
+
+      // 16 ranks -> the most square grid with P <= Q.
+      expect(result.output).toMatch(/^P {6}: {7}4 $/m);
+      expect(result.output).toMatch(/^Q {6}: {7}4 $/m);
+    });
+
+    it("fails the residual check when a GPU has uncorrectable ECC errors", () => {
+      const state = vi.mocked(useSimulationStore.getState)();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (state as any).cluster.nodes[0].gpus[0].eccErrors = {
+        singleBit: 0,
+        doubleBit: 4,
+        aggregated: { singleBit: 0, doubleBit: 4 },
+      };
+
+      const result = simulator.execute(parse("hpl"), context);
+
+      expect(result.output).toContain("FAILED");
+      expect(result.output).toContain(
+        "1 tests completed and failed residual checks,",
+      );
     });
 
     it("hpl --help should print global usage and not run a benchmark", () => {

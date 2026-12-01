@@ -502,51 +502,189 @@ export class BenchmarkSimulator extends BaseSimulator {
     const operations = Math.pow(problemSize, 3) * (2 / 3); // FLOPS for LU factorization
     const timeSeconds = operations / (achievedTFLOPS * 1e12);
 
-    const output = `
-================================================================================
-HPL - High-Performance Linpack Benchmark
-================================================================================
-
-Configuration:
-  Nodes:           ${nodes}
-  GPUs per node:   ${gpusPerNode}
-  Total GPUs:      ${totalGPUs}
-  Problem size N:  ${problemSize}
-
-System:
-  Node type:       ${node.systemType}
-  GPU model:       ${node.gpus[0]?.name || "Unknown"}
-  Driver version:  ${node.nvidiaDriverVersion}
-  CUDA version:    ${node.cudaVersion}
-
-================================================================================
-Running HPL benchmark...
-================================================================================
-
-Matrix size: ${problemSize} x ${problemSize}
-Block size: 256
-Process grid: ${Math.floor(Math.sqrt(nodes))} x ${Math.ceil(nodes / Math.floor(Math.sqrt(nodes)))}
-
-Progress: [####################] 100%
-
-================================================================================
-RESULTS
-================================================================================
-
-Theoretical Peak:    ${theoreticalPeak.toFixed(2)} TFLOPS
-Achieved:            ${achievedTFLOPS.toFixed(2)} TFLOPS
-Efficiency:          ${(efficiency * 100).toFixed(2)}%
-
-Time:                ${timeSeconds.toFixed(2)} seconds
-Gflops:              ${(achievedTFLOPS * 1000).toFixed(2)}
-
-Status: ${efficiency > 0.8 ? "\x1b[32mPASSED\x1b[0m" : "\x1b[33mWARNING - Low efficiency\x1b[0m"}
-
-${efficiency < 0.8 ? "\n\x1b[33mNote: Efficiency below 80% may indicate:\n  - Suboptimal configuration\n  - Hardware issues\n  - Thermal throttling\n  - Network bottlenecks\x1b[0m\n" : ""}
-================================================================================
-`;
+    const output = this.formatHplRun({
+      problemSize,
+      ranks: totalGPUs,
+      timeSeconds,
+      gflops: achievedTFLOPS * 1000,
+      theoreticalPeak,
+      efficiency,
+      // A corrupted result is what an uncorrectable ECC error produces, and it
+      // is the residual check -- not the throughput -- that catches it.
+      residualFails: node.gpus.some((gpu) => gpu.eccErrors.doubleBit > 0),
+    });
 
     return this.createSuccess(output);
+  }
+
+  /**
+   * HPL's own report, in the layout the netlib binary prints.
+   *
+   * The two lines people are taught to read are the result line under
+   * `T/V N NB P Q Time Gflops`, which carries the problem parameters and the
+   * measured rate, and the scaled-residual line below it, which ends in
+   * PASSED or FAILED and is the only statement about whether the solution was
+   * correct. Neither line says anything about theoretical peak or power, so
+   * the simulator's own efficiency numbers are kept out of the report and
+   * printed in a clearly separated note.
+   *
+   * Reference: https://netlib.org/benchmark/hpl/tuning.html
+   */
+  private formatHplRun(run: {
+    problemSize: number;
+    ranks: number;
+    timeSeconds: number;
+    gflops: number;
+    theoreticalPeak: number;
+    efficiency: number;
+    residualFails: boolean;
+  }): string {
+    const NB = 256;
+    const { p, q } = this.hplProcessGrid(run.ranks);
+
+    // Scaled residual; HPL passes it when it stays under 16.0.
+    const residual = run.residualFails
+      ? 2.4e2 + Math.random() * 50
+      : 1.5e-3 + Math.random() * 2e-3;
+    const verdict = residual < 16 ? "PASSED" : "FAILED";
+
+    const started = new Date();
+    const finished = new Date(started.getTime() + run.timeSeconds * 1000);
+
+    const RULE = "=".repeat(80);
+    const DASH = "-".repeat(80);
+
+    let output = `${RULE}\n`;
+    output += `HPLinpack 2.3  --  High-Performance Linpack benchmark  --   December 2, 2018\n`;
+    output += `Written by A. Petitet and R. Clint Whaley,  Innovative Computing Laboratory, UTK\n`;
+    output += `Modified by Piotr Luszczek, Innovative Computing Laboratory, UTK\n`;
+    output += `Modified by Julien Langou, University of Colorado Denver\n`;
+    output += `${RULE}\n\n`;
+
+    output += `An explanation of the input/output parameters follows:\n`;
+    output += `T/V    : Wall time / encoded variant.\n`;
+    output += `N      : The order of the coefficient matrix A.\n`;
+    output += `NB     : The partitioning blocking factor.\n`;
+    output += `P      : The number of process rows.\n`;
+    output += `Q      : The number of process columns.\n`;
+    output += `Time   : Time in seconds to solve the linear system.\n`;
+    output += `Gflops : Rate of execution for solving the linear system.\n\n`;
+
+    output += `The following parameter values will be used:\n\n`;
+    output += `N      : ${String(run.problemSize).padStart(7)} \n`;
+    output += `NB     : ${String(NB).padStart(7)} \n`;
+    output += `PMAP   : Row-major process mapping\n`;
+    output += `P      : ${String(p).padStart(7)} \n`;
+    output += `Q      : ${String(q).padStart(7)} \n`;
+    output += `PFACT  :   Right \n`;
+    output += `NBMIN  :       4 \n`;
+    output += `NDIV   :       2 \n`;
+    output += `RFACT  :   Crout \n`;
+    output += `BCAST  :  1ringM \n`;
+    output += `DEPTH  :       1 \n`;
+    output += `SWAP   : Mix (threshold = 64)\n`;
+    output += `L1     : transposed form\n`;
+    output += `U      : transposed form\n`;
+    output += `EQUIL  : yes\n`;
+    output += `ALIGN  : 8 double precision words\n\n`;
+
+    output += `${DASH}\n\n`;
+    output += `- The matrix A is randomly generated for each test.\n`;
+    output += `- The following scaled residual check will be computed:\n`;
+    output += `      ||Ax-b||_oo / ( eps * ( || x ||_oo * || A ||_oo + || b ||_oo ) * N )\n`;
+    output += `- The relative machine precision (eps) is taken to be               1.110223e-16\n`;
+    output += `- Computational tests pass if scaled residuals are less than                16.0\n\n`;
+
+    output += `${RULE}\n`;
+    output += `T/V                N    NB     P     Q               Time                 Gflops\n`;
+    output += `${DASH}\n`;
+    output +=
+      `WR11C2R4  ${String(run.problemSize).padStart(10)} ${String(NB).padStart(5)} ` +
+      `${String(p).padStart(5)} ${String(q).padStart(5)} ` +
+      `${run.timeSeconds.toFixed(2).padStart(18)} ${this.scientific(run.gflops, 4).padStart(22)}\n`;
+    output += `HPL_pdgesv() start time ${this.ctime(started)}\n\n`;
+    output += `HPL_pdgesv() end time   ${this.ctime(finished)}\n\n`;
+    output += `${DASH}\n`;
+
+    const residualText = this.scientific(residual, 7);
+    const colour = verdict === "PASSED" ? "\x1b[32m" : "\x1b[31m";
+    output +=
+      `||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)= ${residualText} ...... ` +
+      `${colour}${verdict}\x1b[0m\n`;
+    output += `${RULE}\n\n`;
+
+    const passed = verdict === "PASSED" ? 1 : 0;
+    output += `Finished      1 tests with the following results:\n`;
+    output += `              ${passed} tests completed and passed residual checks,\n`;
+    output += `              ${1 - passed} tests completed and failed residual checks,\n`;
+    output += `              0 tests skipped because of illegal input values.\n`;
+    output += `${DASH}\n\n`;
+    output += `End of Tests.\n`;
+    output += `${RULE}\n`;
+
+    // Simulator note, kept outside HPL's own report so the two are never
+    // confused: PASSED above is the residual check, not a performance verdict.
+    output += `\n\x1b[2m[simulator] Rate ${(run.gflops / 1000).toFixed(2)} TFLOPS against a `;
+    output += `${run.theoreticalPeak.toFixed(2)} TFLOPS theoretical peak (${(run.efficiency * 100).toFixed(1)}% of peak).\n`;
+    output += `[simulator] PASSED above is the scaled residual check: it says the solution is\n`;
+    output += `[simulator] valid, not that the rate met any target. Compare the Gflops column\n`;
+    output += `[simulator] with the expected figure for this node type yourself.\x1b[0m\n`;
+
+    if (run.efficiency < 0.8) {
+      output += `\n\x1b[33mNote: ${(run.efficiency * 100).toFixed(1)}% of peak is low. Check for thermal throttling,\n`;
+      output += `a suboptimal HPL.dat (NB, P, Q), or a network bottleneck.\x1b[0m\n`;
+    }
+
+    return output;
+  }
+
+  /** C's %e: a two digit exponent, as the HPL report prints. */
+  private scientific(value: number, digits: number): string {
+    return value
+      .toExponential(digits)
+      .replace(
+        /e([+-])(\d)$/,
+        (_m, sign: string, digit: string) => `e${sign}0${digit}`,
+      );
+  }
+
+  /** C's ctime(), which is what HPL_pdgesv() prints around the run. */
+  private ctime(date: Date): string {
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+    ];
+    const pad = (n: number) => String(n).padStart(2, "0");
+
+    return (
+      `${days[date.getDay()]} ${months[date.getMonth()]} ` +
+      `${String(date.getDate()).padStart(2)} ` +
+      `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} ` +
+      `${date.getFullYear()}`
+    );
+  }
+
+  /**
+   * P x Q must cover every MPI rank, and HPL runs best on the most square
+   * grid, with P <= Q. See the "Process grid" guidance in the HPL tuning page.
+   */
+  private hplProcessGrid(ranks: number): { p: number; q: number } {
+    let p = Math.floor(Math.sqrt(ranks));
+    while (p > 1 && ranks % p !== 0) {
+      p -= 1;
+    }
+    return { p: Math.max(1, p), q: Math.floor(ranks / Math.max(1, p)) };
   }
 
   private handleHPLBurnIn(
@@ -581,19 +719,35 @@ ${efficiency < 0.8 ? "\n\x1b[33mNote: Efficiency below 80% may indicate:\n  - Su
     const baseline =
       hplBaselineTflops[node.systemType as SystemType] ??
       hplBaselineTflops["DGX-A100"];
+    // A burn-in keeps both numbers from every iteration: the rate from the
+    // T/V result line, and the scaled residual that says the solution was
+    // valid. A run that drifts in either direction is the thing being hunted.
+    const residualFails = node.gpus.some((gpu) => gpu.eccErrors.doubleBit > 0);
     const tflopsValues: number[] = [];
-    for (let i = 1; i <= Math.min(5, iterations); i++) {
+    let failures = 0;
+
+    const residualFor = () =>
+      residualFails
+        ? 2.4e2 + Math.random() * 50
+        : 1.5e-3 + Math.random() * 2e-3;
+
+    for (let i = 1; i <= iterations; i++) {
       const gflops = baseline * (0.9 + Math.random() * 0.1);
       tflopsValues.push(gflops);
-      output += `Iteration ${i}/${iterations}: ${gflops.toFixed(2)} TFLOPS\n`;
+      const residual = residualFor();
+      if (residual >= 16) failures += 1;
+
+      if (i <= 5) {
+        const verdict =
+          residual < 16 ? "\x1b[32mPASSED\x1b[0m" : "\x1b[31mFAILED\x1b[0m";
+        output +=
+          `Iteration ${i}/${iterations}: ${gflops.toFixed(2)} TFLOPS   ` +
+          `residual ${this.scientific(residual, 4)} ...... ${verdict}\n`;
+      }
     }
 
     if (iterations > 5) {
       output += `... (${iterations - 5} more iterations)\n`;
-      // Generate additional TFLOPS values for statistics
-      for (let i = 6; i <= iterations; i++) {
-        tflopsValues.push(baseline * (0.9 + Math.random() * 0.1));
-      }
     }
 
     // Calculate statistics
@@ -609,12 +763,13 @@ ${efficiency < 0.8 ? "\n\x1b[33mNote: Efficiency below 80% may indicate:\n  - Su
     const stdDev = Math.sqrt(variance);
 
     output += `\nBurn-in Results:\n`;
-    output += `  Status: PASSED\n`;
+    output += `  Status: ${failures === 0 ? "PASSED" : "FAILED"}\n`;
     output += `  Average Performance: ${avgTFLOPS.toFixed(1)} TFLOPS\n`;
     output += `  Min Performance: ${minTFLOPS.toFixed(1)} TFLOPS\n`;
     output += `  Max Performance: ${maxTFLOPS.toFixed(1)} TFLOPS\n`;
     output += `  Std Deviation: ${stdDev.toFixed(1)} TFLOPS\n`;
-    output += `  Failures: 0\n`;
+    output += `  Residual check failures: ${failures}\n`;
+    output += `  Failures: ${failures}\n`;
 
     return this.createSuccess(output);
   }
