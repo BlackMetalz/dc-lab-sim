@@ -29,6 +29,7 @@ import { FabricManagerSimulator } from "@/simulators/fabricManagerSimulator";
 import { NvidiaBugReportSimulator } from "@/simulators/nvidiaBugReportSimulator";
 import { NvfwupdSimulator } from "@/simulators/nvfwupdSimulator";
 import { GdsStatsSimulator } from "@/simulators/gdsStatsSimulator";
+import { BfbInstallSimulator } from "@/simulators/bfbInstallSimulator";
 import { BcmValidatePodSimulator } from "@/simulators/bcmValidatePodSimulator";
 import { NvosSimulator } from "@/simulators/nvosSimulator";
 import { MlxfwresetSimulator } from "@/simulators/mlxfwresetSimulator";
@@ -190,6 +191,7 @@ export const Terminal: React.FC<TerminalProps> = ({
   const nvidiaBugReportSimulator = useRef(new NvidiaBugReportSimulator());
   const nvfwupdSimulator = useRef(new NvfwupdSimulator());
   const gdsStatsSimulator = useRef(new GdsStatsSimulator());
+  const bfbinstallSimulator = useRef(new BfbInstallSimulator());
   const bcmvalidatepodSimulator = useRef(new BcmValidatePodSimulator());
   const nvSimulator = useRef(new NvosSimulator());
   const mlxfwresetSimulator = useRef(new MlxfwresetSimulator());
@@ -842,6 +844,7 @@ export const Terminal: React.FC<TerminalProps> = ({
     // Other simulators
     router.register("nvfwupd", simHandler(nvfwupdSimulator.current));
     router.register("gds_stats", simHandler(gdsStatsSimulator.current));
+    router.register("bfb-install", simHandler(bfbinstallSimulator.current));
     router.register(
       "bcm-validate-pod",
       simHandler(bcmvalidatepodSimulator.current),
