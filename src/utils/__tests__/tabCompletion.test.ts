@@ -18,6 +18,7 @@ import {
   applyCompletion,
   getCompletionSuffix,
 } from "../tabCompletion";
+import { TERMINAL_COMMANDS } from "@/data/registeredCommands";
 
 describe("Tab Completion - Data Structures", () => {
   it("should have available commands defined", () => {
@@ -286,7 +287,8 @@ describe("Tab Completion - Main getCompletions", () => {
   it("should complete partial command", () => {
     const result = getCompletions("nvid");
     expect(result.completions).toContain("nvidia-smi");
-    expect(result.completions).toContain("nvidia-docker");
+    // Every suggestion must be a command the terminal can actually run.
+    expect(result.completions).toContain("nvidia-bug-report.sh");
   });
 
   it("should complete command subcommands", () => {
@@ -419,5 +421,29 @@ describe("Tab Completion - Completion Suffix", () => {
       type: "path" as const,
     };
     expect(getCompletionSuffix(result)).toBe(" ");
+  });
+});
+
+describe("command completion covers the terminal's commands", () => {
+  it("offers every registered command and nothing else", () => {
+    // AVAILABLE_COMMANDS is derived from TERMINAL_COMMANDS; this guards the
+    // derivation, and the old drift where 97 commands were missing.
+    expect(new Set(AVAILABLE_COMMANDS)).toEqual(TERMINAL_COMMANDS);
+  });
+
+  it("completes the commands that were previously missing", () => {
+    for (const command of [
+      "ibswitches",
+      "nfsstat",
+      "clusterkit",
+      "ibhosts",
+      "nvbandwidth",
+      "lfs",
+      "mpirun",
+      "taskset",
+    ]) {
+      const result = getCompletions(command.slice(0, 4));
+      expect(result.completions, command).toContain(command);
+    }
   });
 });

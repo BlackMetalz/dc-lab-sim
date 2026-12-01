@@ -10,6 +10,7 @@
 
 import { peekCommandDefinitionRegistry } from "@/cli/CommandDefinitionRegistry";
 import { useSimulationStore } from "@/store/simulationStore";
+import { TERMINAL_COMMANDS } from "@/data/registeredCommands";
 
 // ============================================================================
 // TYPES
@@ -44,86 +45,14 @@ export interface CompletionContext {
 // ============================================================================
 
 /**
- * All available commands for completion
+ * Every command the terminal can run, for command-name completion.
+ *
+ * Derived from TERMINAL_COMMANDS rather than hand-maintained: a second list
+ * drifts, and it did -- 97 of the 147 registered commands were missing here,
+ * so tab completion silently claimed they did not exist. tabCompletion.test
+ * keeps the two in step.
  */
-export const AVAILABLE_COMMANDS: string[] = [
-  // GPU Management
-  "nvidia-smi",
-  "dcgmi",
-  "nvsm",
-  "nvlink-audit",
-  "nvfwupd",
-  "nv-fabricmanager",
-
-  // System
-  "ls",
-  "cat",
-  "grep",
-  "cd",
-  "pwd",
-  "clear",
-  "help",
-  "exit",
-  "hostname",
-  "hostnamectl",
-  "timedatectl",
-  "systemctl",
-  "journalctl",
-  "dmesg",
-
-  // Networking
-  "ibstat",
-  "ibstatus",
-  "iblinkinfo",
-  "ibnetdiscover",
-  "ibportstate",
-  "perfquery",
-  "ibdiagnet",
-  "ibcheckerrors",
-  "ibporterrors",
-  "mlxconfig",
-  "mlxlink",
-  "mlxcables",
-  "mlxtrace",
-  "mlxfwmanager",
-  "mst",
-
-  // Slurm
-  "sinfo",
-  "squeue",
-  "scontrol",
-  "sbatch",
-  "srun",
-  "scancel",
-  "sacct",
-
-  // Containers
-  "docker",
-  "nvidia-docker",
-  "singularity",
-  "enroot",
-
-  // BMC/IPMI
-  "ipmitool",
-
-  // BCM
-  "bcm",
-  "cmsh",
-
-  // Storage
-  "mount",
-  "df",
-  "lsblk",
-  "gds_stats",
-
-  // PCI
-  "lspci",
-  "setpci",
-
-  // Benchmarks
-  "nccl-tests",
-  "hpl",
-];
+export const AVAILABLE_COMMANDS: string[] = [...TERMINAL_COMMANDS].sort();
 
 /**
  * Subcommands for each command
