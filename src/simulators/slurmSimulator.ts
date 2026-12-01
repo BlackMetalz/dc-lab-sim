@@ -274,8 +274,14 @@ export class SlurmSimulator extends BaseSimulator {
       return { output, exitCode: 0 };
     }
 
-    // Handle custom output format with -o or --output-format
-    const outputFormat = this.getFlagString(parsed, ["o", "output-format"]);
+    // Handle custom output format. sinfo's long form of -o is --format (the
+    // name the command definition advertises); --output-format is kept as an
+    // alias so older scenario scripts keep working.
+    const outputFormat = this.getFlagString(parsed, [
+      "o",
+      "format",
+      "output-format",
+    ]);
     if (outputFormat) {
       // Parse format string like "%n %G"
       let output = "";

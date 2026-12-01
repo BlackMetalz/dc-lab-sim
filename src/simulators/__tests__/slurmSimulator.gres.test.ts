@@ -67,6 +67,16 @@ describe("SlurmSimulator GRES", () => {
       expect(result.output).toContain("h100:8");
     });
 
+    it("should honour the --format long form as well as -o", () => {
+      const result = simulator.executeSinfo(
+        parse('sinfo --format="%n %G"'),
+        context,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("gpu:");
+      expect(result.output).toContain("h100:8");
+    });
+
     it("should show GRES for each node", () => {
       const result = simulator.executeSinfo(parse('sinfo -o "%n %G"'), context);
       expect(result.output).toContain("dgx-00");
