@@ -318,15 +318,44 @@ Options:
       "signal-quality",
     ]);
 
+    // Counts must match what ibswitches and ibnetdiscover report for the
+    // same fabric: 4 spine switches plus one leaf per rail, and one CA per
+    // HCA across every node.
+    const allNodes = this.resolveAllNodes(context);
+    const spineSwitches = 4;
+    const leafSwitches = node.hcas.length;
+    const switchCount = spineSwitches + leafSwitches;
+    const caCount = allNodes.reduce(
+      (total, n) => total + (n.hcas?.length ?? 0),
+      0,
+    );
+    // Every CA port is one link to a leaf, and every leaf uplinks to a spine.
+    const linkCount = caCount + leafSwitches * spineSwitches;
+
+    // --pc clears the performance counters before the run; --pm_pause_time
+    // is how long it then waits before reading them back, so the counters
+    // reported cover that window rather than all time since boot.
+    const clearCounters = this.hasAnyFlag(parsed, ["pc"]);
+    const pauseTime = this.getFlagNumber(parsed, ["pm_pause_time"], 0);
+
     let output =
       `\n-I- Using port 1 as the local port\n` +
       `-I- Discovering ... \n` +
       `-I- Discovering done\n` +
-      `-I- # of nodes: ${node.hcas.length}\n` +
-      `-I- # of links: ${node.hcas.length}\n` +
-      `-I- # of CAs: ${node.hcas.length}\n` +
-      `-I- # of switches: 0\n` +
-      `-I- Checking fabric health...\n`;
+      `-I- # of nodes: ${caCount + switchCount}\n` +
+      `-I- # of links: ${linkCount}\n` +
+      `-I- # of CAs: ${caCount}\n` +
+      `-I- # of switches: ${switchCount}\n`;
+
+    if (clearCounters) {
+      output += `-I- Clearing performance counters\n`;
+      if (pauseTime > 0) {
+        output += `-I- Waiting ${pauseTime} seconds before reading counters\n`;
+      }
+      output += `-I- Reading performance counters\n`;
+    }
+
+    output += `-I- Checking fabric health...\n`;
 
     if (detailed) {
       output += `-I- Running signal quality checks...\n\n`;
@@ -359,8 +388,42 @@ Options:
     }
 
     output += `-I- Fabric health check completed\n`;
-    output += `-I- No errors found\n`;
-    output += `-I- See report in /tmp/ibdiagnet2\n`;
+
+    // Ports carrying symbol errors are what a counter run is for.
+    const portsWithErrors = allNodes.flatMap((n) =>
+      (n.hcas ?? []).flatMap((hca) =>
+        hca.ports.filter((port) => port.errors.symbolErrors > 0),
+      ),
+    );
+    const counterErrors = clearCounters ? portsWithErrors.length : 0;
+
+    output += `\n---------------------------------------------\n`;
+    output += `-I- Stages Status Report:\n`;
+    output += `    STAGE                                    Errors Warnings\n`;
+
+    const stages: [string, number][] = [
+      ["Discovery", 0],
+      ["Lids Check", 0],
+      ["Links Check", 0],
+      ["Subnet Manager", 0],
+      ["Port Counters", counterErrors],
+      ["Nodes Information", 0],
+      ["Speed / Width checks", 0],
+    ];
+    for (const [stage, errors] of stages) {
+      output += `    ${stage.padEnd(41)}${String(errors).padEnd(7)}0\n`;
+    }
+
+    output += ` Please see /var/tmp/ibdiagnet2/ibdiagnet2.log for complete log\n`;
+    output += `---------------------------------------------\n`;
+
+    if (counterErrors > 0) {
+      output += `-W- ${counterErrors} port(s) reported errors in the counter window\n`;
+    } else {
+      output += `-I- No errors found\n`;
+    }
+
+    output += `-I- Done. Run time was ${pauseTime > 0 ? pauseTime + 2 : 2} seconds.\n`;
 
     return this.createSuccess(output);
   }
