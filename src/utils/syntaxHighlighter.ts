@@ -133,6 +133,7 @@ const KNOWN_COMMANDS = new Set([
   "nvlink-audit",
   "nvfwupd",
   "gds_stats",
+  "ior",
   "mlxfwmanager",
   "hostnamectl",
   "timedatectl",

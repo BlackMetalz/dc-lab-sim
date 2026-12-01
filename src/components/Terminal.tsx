@@ -29,6 +29,7 @@ import { FabricManagerSimulator } from "@/simulators/fabricManagerSimulator";
 import { NvidiaBugReportSimulator } from "@/simulators/nvidiaBugReportSimulator";
 import { NvfwupdSimulator } from "@/simulators/nvfwupdSimulator";
 import { GdsStatsSimulator } from "@/simulators/gdsStatsSimulator";
+import { IorSimulator } from "@/simulators/iorSimulator";
 import { ClusterKitSimulator } from "@/simulators/clusterKitSimulator";
 import { NeMoSimulator } from "@/simulators/nemoSimulator";
 import { LinuxUtilsSimulator } from "@/simulators/linuxUtilsSimulator";
@@ -185,6 +186,7 @@ export const Terminal: React.FC<TerminalProps> = ({
   const nvidiaBugReportSimulator = useRef(new NvidiaBugReportSimulator());
   const nvfwupdSimulator = useRef(new NvfwupdSimulator());
   const gdsStatsSimulator = useRef(new GdsStatsSimulator());
+  const iorSimulator = useRef(new IorSimulator());
   const clusterKitSimulator = useRef(new ClusterKitSimulator());
   const nemoSimulator = useRef(new NeMoSimulator());
   const linuxUtilsSimulator = useRef(new LinuxUtilsSimulator());
@@ -832,6 +834,7 @@ export const Terminal: React.FC<TerminalProps> = ({
     // Other simulators
     router.register("nvfwupd", simHandler(nvfwupdSimulator.current));
     router.register("gds_stats", simHandler(gdsStatsSimulator.current));
+    router.register("ior", simHandler(iorSimulator.current));
     router.register("nvlink-audit", simHandler(nvlinkAuditSimulator.current));
     router.register(
       "nv-fabricmanager",
