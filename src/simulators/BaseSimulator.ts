@@ -622,6 +622,45 @@ export abstract class BaseSimulator {
   }
 
   /**
+   * Validate the flags passed to a subcommand against that subcommand's own
+   * options plus the command's global options.
+   *
+   * validateFlagsWithRegistry only knows about global options, so without this
+   * a subcommand accepts any flag at all.
+   *
+   * @param parsed - Parsed command
+   * @param subcommand - The active subcommand
+   * @param commandName - Optional command name override
+   * @returns CommandResult if error, null if all flags valid
+   */
+  protected validateSubcommandFlagsWithRegistry(
+    parsed: ParsedCommand,
+    subcommand: string,
+    commandName?: string,
+  ): CommandResult | null {
+    if (!this.definitionRegistry) return null;
+
+    const name = commandName || this.getMetadata().name;
+
+    for (const [flag] of parsed.flags) {
+      const result = this.definitionRegistry.validateSubcommandFlag(
+        name,
+        subcommand,
+        flag,
+      );
+      if (!result.valid) {
+        return this.createFlagSuggestionError(
+          `${name} ${subcommand}`,
+          flag,
+          result.suggestions || [],
+        );
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Validate a subcommand using the definition registry (if available)
    * Falls back to existing validation if registry not initialized
    * @param subcommand - Subcommand to validate

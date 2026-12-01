@@ -268,8 +268,10 @@ describe("DcgmiSimulator", () => {
       const parsed = parse("dcgmi diag -r 5 -g 0");
       const result = simulator.execute(parsed, context);
 
-      // Check for error message
-      expect(result.output).toContain("mode must be");
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain(
+        '"5" is not a valid test suite or test name',
+      );
     });
 
     it("should require both -r and -g flags", () => {
@@ -413,11 +415,12 @@ describe("DcgmiSimulator", () => {
     });
 
     it("should validate required flags", () => {
+      // --run is mandatory for dcgmi diag; it has no default level.
       const parsed = parse("dcgmi diag");
       const result = simulator.execute(parsed, context);
 
-      // Diag without -r uses default level 1, so succeeds
-      expect(result.exitCode).toBe(0);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("--run is required");
     });
 
     it("should handle group ID validation", () => {

@@ -47,11 +47,11 @@
               "description": "Quick health check"
             },
             {
-              "command": "dcgmi diag --mode 1",
+              "command": "dcgmi diag -r 1",
               "description": "Short diagnostic (1-2 min)"
             },
             {
-              "command": "dcgmi diag --mode 3",
+              "command": "dcgmi diag -r 3",
               "description": "Comprehensive diagnostic (10-15 min)"
             }
           ],
@@ -228,15 +228,15 @@
           "summary": "GPU diagnostic tests at three levels",
           "commonUsage": [
             {
-              "command": "dcgmi diag --mode 1",
+              "command": "dcgmi diag -r 1",
               "description": "Quick validation (1-2 min)"
             },
             {
-              "command": "dcgmi diag --mode 2",
+              "command": "dcgmi diag -r 2",
               "description": "Standard diagnostics (5 min)"
             },
             {
-              "command": "dcgmi diag --mode 3",
+              "command": "dcgmi diag -r 3",
               "description": "Extended stress test (10-15 min)"
             }
           ],
@@ -273,7 +273,7 @@
             { "flag": "-d <gpu>", "description": "Target specific GPU" },
             { "flag": "<seconds>", "description": "Test duration" }
           ],
-          "related": ["dcgmi diag --mode 3"]
+          "related": ["dcgmi diag -r 3"]
         }
       ]
     },

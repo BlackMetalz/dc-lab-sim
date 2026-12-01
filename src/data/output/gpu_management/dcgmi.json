@@ -234,16 +234,84 @@
     {
       "name": "diag",
       "description": "Run GPU diagnostics at various levels of thoroughness. Includes memory tests, compute tests, PCIe bandwidth tests, and stress tests.",
-      "synopsis": "dcgmi diag [options]",
+      "synopsis": "dcgmi diag --run <suite-or-tests> [--entity-id <entities> | --group <group-id>] [--parameters <test.parameter=value>]... [--configfile <path>] [--iterations <count>] [--timeout <seconds>] [--verbose] [--json] [--host <address>]",
       "options": [
         {
           "short": "-r",
           "long": "--run",
-          "description": "Run diagnostics at the specified level (1-4). Level 1: Quick (seconds), Level 2: Medium (minutes), Level 3: Long (10+ minutes), Level 4: Extended (hours, stress testing)",
-          "arguments": "LEVEL",
-          "argument_type": "integer",
+          "description": "Test suite or comma separated test names to run. Levels 1-4, or the aliases quick/short (1), medium (2), long (3), xlong (4), or production_testing. Individual tests: context_create, memory, pcie, diagnostic, memory_bandwidth, targeted_stress, targeted_power, nvbandwidth, memtest, pulse_test.",
+          "arguments": "SUITE_OR_TESTS",
+          "argument_type": "string",
           "required": true,
           "example": "dcgmi diag -r 3 -g 0"
+        },
+        {
+          "short": "-i",
+          "long": "--entity-id",
+          "description": "Comma separated list of entities to test. Defaults to all GPUs and all NVIDIA CPUs (*,cpu:*). Do not combine with --group.",
+          "arguments": "ENTITIES",
+          "argument_type": "string",
+          "example": "dcgmi diag -r 2 -i gpu:0,gpu:1"
+        },
+        {
+          "short": "-g",
+          "long": "--group",
+          "description": "Target group ID for diagnostics. Do not combine with --entity-id or --gpuList.",
+          "arguments": "GROUP_ID",
+          "argument_type": "integer"
+        },
+        {
+          "long": "--gpuList",
+          "description": "Deprecated list of GPU indices to test. Use --entity-id instead.",
+          "arguments": "GPU_ID_LIST",
+          "argument_type": "string"
+        },
+        {
+          "short": "-n",
+          "long": "--expectedNumEntities",
+          "description": "Fail before testing if the number of active GPUs is not N, written as gpu:N.",
+          "arguments": "gpu:N",
+          "argument_type": "string",
+          "example": "dcgmi diag -r 1 -n gpu:8"
+        },
+        {
+          "short": "-p",
+          "long": "--parameters",
+          "description": "Test parameters as test.parameter=value. Repeatable, and one argument may hold semicolon separated assignments. When explicit test_duration parameters are given, their sum must be less than --timeout.",
+          "arguments": "PARAMS",
+          "argument_type": "string",
+          "example": "dcgmi diag -r 3 -p diagnostic.test_duration=300.0"
+        },
+        {
+          "short": "-c",
+          "long": "--configfile",
+          "description": "Path to a local YAML configuration file sent with the request.",
+          "arguments": "FILE",
+          "argument_type": "path"
+        },
+        {
+          "long": "--iterations",
+          "description": "Number of times to run the diagnostic. Default 1, must be greater than zero.",
+          "arguments": "COUNT",
+          "argument_type": "integer"
+        },
+        {
+          "short": "-t",
+          "long": "--timeout",
+          "description": "Seconds before the diagnostic is aborted. Default 0, which means unlimited.",
+          "arguments": "SECONDS",
+          "argument_type": "integer",
+          "example": "dcgmi diag -r 3 -t 600"
+        },
+        {
+          "long": "--fail-early",
+          "description": "Check for failures while targeted-power, targeted-stress, SM-stress and diagnostic tests run, instead of only at the end."
+        },
+        {
+          "long": "--check-interval",
+          "description": "Seconds between failure checks. Requires --fail-early. Default 5, range 1 to 300.",
+          "arguments": "SECONDS",
+          "argument_type": "integer"
         },
         {
           "short": "-j",
@@ -251,45 +319,29 @@
           "description": "Output diagnostic results in JSON format"
         },
         {
-          "short": "-g",
-          "long": "--group",
-          "description": "Target group ID for diagnostics. Use group 0 for all GPUs.",
-          "arguments": "GROUP_ID",
-          "argument_type": "integer"
+          "short": "-v",
+          "long": "--verbose",
+          "description": "Include informational and warning messages for each test"
         },
         {
-          "short": "-i",
-          "long": "--gpu",
-          "description": "Run diagnostics on specific GPU(s) by index",
-          "arguments": "GPU_IDS",
-          "argument_type": "string",
-          "example": "dcgmi diag -r 2 -i 0,1"
+          "long": "--statsonfail",
+          "description": "Only write statistics files when a test fails"
         },
         {
-          "short": "-p",
-          "long": "--parameters",
-          "description": "Specify test parameters as key=value pairs",
-          "arguments": "PARAMS",
-          "argument_type": "string"
-        },
-        {
-          "short": "-c",
-          "long": "--config",
-          "description": "Path to diagnostic configuration file",
-          "arguments": "FILE",
+          "long": "--statspath",
+          "description": "Directory for statistics files. Must be shorter than 128 characters.",
+          "arguments": "DIRECTORY",
           "argument_type": "path"
         },
         {
-          "long": "--train",
-          "description": "Run diagnostic training to establish baseline performance"
-        },
-        {
-          "long": "--check-interval",
-          "description": "Interval in seconds between diagnostic checks",
-          "arguments": "SECONDS",
-          "argument_type": "integer"
+          "short": "-d",
+          "long": "--debugLevel",
+          "description": "Debug verbosity: NONE, FATAL, ERROR, WARN, INFO, DEBUG or VERB. Default DEBUG.",
+          "arguments": "LEVEL",
+          "argument_type": "string"
         }
-      ]
+      ],
+      "notes": "The --train option was removed; DCGM 4.6 rejects it even though older generated option lists mention it. --debugLogFile was replaced by --log-filename."
     },
     {
       "name": "stats",

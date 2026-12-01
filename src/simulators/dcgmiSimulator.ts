@@ -14,6 +14,15 @@ import {
   type SimulatorMetadata,
 } from "@/simulators/BaseSimulator";
 import { getThermalThresholds } from "@/simulators/nvidiaSmiFormatters";
+import {
+  checkDurationsAgainstTimeout,
+  parseDiagParameters,
+  parseEntityIds,
+  parseExpectedNumEntities,
+  resolveDiagSuite,
+  type DiagSuite,
+  type DiagTestName,
+} from "@/simulators/dcgmiDiagOptions";
 
 /** Rows shown by `dcgmi health --fetch`, in display order. */
 const HEALTH_WATCH_SYSTEMS = [
@@ -361,6 +370,16 @@ export class DcgmiSimulator extends BaseSimulator {
       );
     }
 
+    // Validate the subcommand's own flags. Without this an unknown option is
+    // accepted and silently ignored, so `dcgmi diag -r 3 --bogus` runs as if
+    // --bogus had never been typed.
+    const subFlagError = this.validateSubcommandFlagsWithRegistry(
+      parsed,
+      subcommand,
+      "dcgmi",
+    );
+    if (subFlagError) return subFlagError;
+
     // Route to command handler
     const handler = this.getCommand(subcommand);
 
@@ -388,7 +407,7 @@ export class DcgmiSimulator extends BaseSimulator {
   /**
    * Simulate DCGM diagnostic output
    */
-  private simulateDiagnostic(mode: number, gpus: GPU[]): string {
+  private simulateDiagnostic(suite: DiagSuite, gpus: GPU[]): string {
     // SOURCE OF TRUTH: Column widths
     const COL_1 = 27; // Diagnostic name
     const COL_2 = 48; // Result
@@ -435,7 +454,13 @@ export class DcgmiSimulator extends BaseSimulator {
     );
     const memoryFault = hasUncorrectableEcc || hasRowRemapFault;
 
-    const tests = [
+    // Software checks always run first, whatever --run selected.
+    const tests: {
+      name: string;
+      desc: string;
+      pass: boolean;
+      id?: DiagTestName;
+    }[] = [
       { name: "Deployment", desc: "Blacklist", pass: true },
       { name: "Deployment", desc: "NVML Library", pass: true },
       { name: "Deployment", desc: "CUDA Main Library", pass: true },
@@ -448,28 +473,99 @@ export class DcgmiSimulator extends BaseSimulator {
         pass: !memoryFault,
       },
       { name: "Deployment", desc: "Graphics Processes", pass: true },
-      { name: "Hardware", desc: "GPU Memory", pass: !memoryFault },
-      { name: "Hardware", desc: "Pulse Test", pass: true },
     ];
 
-    if (mode >= 2) {
-      tests.push(
-        { name: "Integration", desc: "PCIe", pass: true },
-        { name: "Performance", desc: "SM Stress", pass: true },
-        { name: "Performance", desc: "Targeted Stress", pass: true },
-      );
-    }
+    const eccClean = gpus.every((g) => g.eccErrors.doubleBit === 0);
 
-    if (mode >= 3) {
-      tests.push(
-        { name: "Performance", desc: "Memory Bandwidth", pass: true },
-        { name: "Performance", desc: "Diagnostic", pass: true },
-        {
-          name: "Hardware",
-          desc: "ECC Check",
-          pass: gpus.every((g) => g.eccErrors.doubleBit === 0),
-        },
-      );
+    // Rows a suite or an explicit --run test list can select.
+    const selectable: {
+      name: string;
+      desc: string;
+      pass: boolean;
+      id?: DiagTestName;
+      level: number;
+    }[] = [
+      {
+        id: "context_create",
+        name: "Deployment",
+        desc: "Context Create",
+        pass: true,
+        level: 5,
+      },
+      {
+        id: "memory",
+        name: "Hardware",
+        desc: "GPU Memory",
+        pass: !memoryFault,
+        level: 1,
+      },
+      {
+        id: "pulse_test",
+        name: "Hardware",
+        desc: "Pulse Test",
+        pass: true,
+        level: 1,
+      },
+      { id: "pcie", name: "Integration", desc: "PCIe", pass: true, level: 2 },
+      { name: "Performance", desc: "SM Stress", pass: true, level: 2 },
+      {
+        id: "targeted_stress",
+        name: "Performance",
+        desc: "Targeted Stress",
+        pass: true,
+        level: 2,
+      },
+      {
+        id: "memory_bandwidth",
+        name: "Performance",
+        desc: "Memory Bandwidth",
+        pass: true,
+        level: 3,
+      },
+      {
+        id: "diagnostic",
+        name: "Performance",
+        desc: "Diagnostic",
+        pass: true,
+        level: 3,
+      },
+      { name: "Hardware", desc: "ECC Check", pass: eccClean, level: 3 },
+      {
+        id: "targeted_power",
+        name: "Performance",
+        desc: "Targeted Power",
+        pass: true,
+        level: 4,
+      },
+      {
+        id: "nvbandwidth",
+        name: "Integration",
+        desc: "NVBandwidth",
+        pass: true,
+        level: 4,
+      },
+      {
+        id: "memtest",
+        name: "Hardware",
+        desc: "Memtest",
+        pass: !memoryFault,
+        level: 4,
+      },
+    ];
+
+    const excluded = new Set<string>(suite.excluded ?? []);
+    for (const row of selectable) {
+      const selected = suite.tests
+        ? !!row.id && suite.tests.includes(row.id)
+        : row.level <= suite.level && !(row.id && excluded.has(row.id));
+      if (selected) {
+        tests.push({
+          name: row.name,
+          desc: row.desc,
+          pass: row.pass,
+          id: row.id,
+        });
+      }
     }
 
     tests.forEach((test) => {
@@ -527,7 +623,10 @@ export class DcgmiSimulator extends BaseSimulator {
   }
 
   /**
-   * Handle diag command
+   * Handle diag command.
+   *
+   * Flags are validated against the definition in execute(), so this only has
+   * to check the values and the combinations DCGM rejects.
    */
   private handleDiag(
     parsed: ParsedCommand,
@@ -538,21 +637,74 @@ export class DcgmiSimulator extends BaseSimulator {
       return this.createError("Unable to determine current node");
     }
 
-    // Get mode from -r or --mode flag
-    const mode = this.getFlagNumber(parsed, ["r", "mode"], 1);
-
-    if (mode < 1 || mode > 3) {
+    // --run is mandatory, and --train no longer exists.
+    if (parsed.flags.has("train")) {
       return this.createError(
-        "mode must be 1 (short), 2 (medium), or 3 (long)",
+        "Error: Training mode has been removed from the diagnostic.",
       );
     }
 
-    // Check if specific GPU was requested
-    const gpuId = this.getFlagString(parsed, ["i", "gpu-id"]);
-    const gpus = gpuId ? [node.gpus[parseInt(gpuId)]] : node.gpus;
+    const runValue = this.getFlagString(parsed, ["r", "run"]);
+    if (!runValue) {
+      return this.createError(
+        "Error: --run is required.\nRun 'dcgmi diag --help' for usage.",
+      );
+    }
 
-    if (!gpus || gpus.length === 0 || !gpus[0]) {
-      return this.createError(`GPU ${gpuId} not found`);
+    const suite = resolveDiagSuite(runValue);
+    if ("error" in suite) {
+      return this.createError(suite.error);
+    }
+
+    // --entity-id and --group select the same thing two different ways.
+    const entityValue = this.getFlagString(parsed, ["i", "entity-id"]);
+    const gpuListValue = this.getFlagString(parsed, ["gpuList"]);
+    const hasGroup = parsed.flags.has("g") || parsed.flags.has("group");
+    if (hasGroup && (entityValue || gpuListValue)) {
+      return this.createError(
+        "Error: Do not combine --group with --entity-id or --gpuList.",
+      );
+    }
+
+    let selectedIds: number[] | null = null;
+    const targetValue = entityValue || gpuListValue;
+    if (targetValue) {
+      const entities = parseEntityIds(targetValue, node.gpus.length);
+      if ("error" in entities) {
+        return this.createError(entities.error);
+      }
+      selectedIds = entities.gpuIds;
+    }
+
+    const gpus =
+      selectedIds === null
+        ? node.gpus
+        : node.gpus.filter((gpu) => selectedIds.includes(gpu.id));
+
+    if (gpus.length === 0) {
+      return this.createError("Error: GPU not found");
+    }
+
+    // --expectedNumEntities fails before any test runs.
+    const expectedValue = this.getFlagString(parsed, [
+      "n",
+      "expectedNumEntities",
+    ]);
+    if (expectedValue) {
+      const expected = parseExpectedNumEntities(expectedValue);
+      if ("error" in expected) {
+        return this.createError(expected.error);
+      }
+      if (expected.expected !== node.gpus.length) {
+        return this.createError(
+          `Error: Expected ${expected.expected} GPU(s) but found ${node.gpus.length}.`,
+        );
+      }
+    }
+
+    const timeoutError = this.validateDiagTimings(parsed);
+    if (timeoutError) {
+      return timeoutError;
     }
 
     // Check if any GPU has critical XID errors (XID 79: fallen off bus)
@@ -580,10 +732,63 @@ export class DcgmiSimulator extends BaseSimulator {
       );
     }
 
-    const output =
-      `Running level ${mode} diagnostic...\n` +
-      this.simulateDiagnostic(mode, gpus);
+    const iterations = this.getFlagString(parsed, ["iterations"]);
+    if (iterations && (!/^\d+$/.test(iterations) || Number(iterations) === 0)) {
+      return this.createError("Error: --iterations must be greater than zero.");
+    }
+
+    const output = `${suite.heading}\n` + this.simulateDiagnostic(suite, gpus);
     return this.createSuccess(output);
+  }
+
+  /**
+   * Validate --timeout, --check-interval and the --parameters that interact
+   * with them.
+   */
+  private validateDiagTimings(parsed: ParsedCommand): CommandResult | null {
+    const timeoutValue = this.getFlagString(parsed, ["t", "timeout"]);
+    let timeout = 0;
+    if (timeoutValue) {
+      if (!/^\d+$/.test(timeoutValue)) {
+        return this.createError(
+          `Error: "${timeoutValue}" is not a valid --timeout in seconds.`,
+        );
+      }
+      timeout = Number(timeoutValue);
+    }
+
+    const checkInterval = this.getFlagString(parsed, ["check-interval"]);
+    if (checkInterval) {
+      if (!parsed.flags.has("fail-early")) {
+        return this.createError(
+          "Error: --check-interval requires --fail-early.",
+        );
+      }
+      const seconds = Number(checkInterval);
+      if (!Number.isInteger(seconds) || seconds < 1 || seconds > 300) {
+        return this.createError(
+          "Error: --check-interval must be between 1 and 300 seconds.",
+        );
+      }
+    }
+
+    const rawParameters = this.getFlagString(parsed, ["p", "parameters"]);
+    if (!rawParameters) return null;
+
+    const parsedParameters = parseDiagParameters([rawParameters]);
+    if ("error" in parsedParameters) {
+      return this.createError(parsedParameters.error);
+    }
+
+    const durationError = checkDurationsAgainstTimeout(
+      parsedParameters.parameters,
+      timeout,
+    );
+    if (durationError) {
+      return this.createError(durationError);
+    }
+
+    return null;
   }
 
   /**

@@ -3536,7 +3536,7 @@ const xidDiagnosticsQuestions: ToolMasteryQuestion[] = [
     ],
     correctAnswer: 1,
     explanation:
-      "The recommended triage sequence is: (1) stop/drain workloads from the GPU, (2) run 'dcgmi health --check' for a quick subsystem assessment, (3) if any subsystem shows Warning or Error, run 'dcgmi diag --mode 3' for comprehensive stress testing. Running diagnostics while a job is active gives unreliable results. Rebooting before diagnostics can clear volatile error counters.",
+      "The recommended triage sequence is: (1) stop/drain workloads from the GPU, (2) run 'dcgmi health --check' for a quick subsystem assessment, (3) if any subsystem shows Warning or Error, run 'dcgmi diag -r 3' for comprehensive stress testing. Running diagnostics while a job is active gives unreliable results. Rebooting before diagnostics can clear volatile error counters.",
     examRelevance: "NCP-AII Domain 5: Troubleshooting & Optimization",
   },
   {

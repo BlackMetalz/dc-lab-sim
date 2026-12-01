@@ -84,6 +84,45 @@ export class CommandDefinitionRegistry {
   }
 
   /**
+   * Validate a flag that was passed to a subcommand.
+   *
+   * A subcommand accepts its own options plus the command's global options.
+   * Commands whose definition does not describe the subcommand are left alone,
+   * so this never rejects a flag the definition simply does not cover.
+   */
+  validateSubcommandFlag(
+    command: string,
+    subcommand: string,
+    flag: string,
+  ): ValidationResult {
+    if (!this.initialized) {
+      // Registry not yet loaded; skip validation rather than rejecting valid flags
+      return { valid: true };
+    }
+
+    const def = this.getDefinitionSync(command);
+    const sub = def?.subcommands?.find((s) => s.name === subcommand);
+    if (!def || !sub?.options) {
+      return { valid: true };
+    }
+
+    const validFlags = [
+      ...this.extractValidFlags(def),
+      ...this.extractOptionNames(sub.options),
+    ];
+
+    const normalizedFlag = flag.replace(/^-+/, "");
+    if (validFlags.some((f) => f.replace(/^-+/, "") === normalizedFlag)) {
+      return { valid: true };
+    }
+
+    return {
+      valid: false,
+      suggestions: this.fuzzyMatch(normalizedFlag, validFlags),
+    };
+  }
+
+  /**
    * Validate a subcommand for a command
    */
   validateSubcommand(command: string, subcommand: string): ValidationResult {
@@ -345,15 +384,19 @@ export class CommandDefinitionRegistry {
   }
 
   private extractValidFlags(def: CommandDefinition): string[] {
+    return def.global_options
+      ? this.extractOptionNames(def.global_options)
+      : [];
+  }
+
+  /** Normalize option names by dropping leading dashes and any trailing "=". */
+  private extractOptionNames(options: CommandOption[]): string[] {
     const flags: string[] = [];
 
-    if (def.global_options) {
-      for (const opt of def.global_options) {
-        // Normalize by removing leading dashes and trailing = for options that take args
-        if (opt.short) flags.push(opt.short.replace(/^-+/, ""));
-        if (opt.long) flags.push(opt.long.replace(/^-+/, "").replace(/=$/, ""));
-        if (opt.flag) flags.push(opt.flag.replace(/^-+/, "").replace(/=$/, ""));
-      }
+    for (const opt of options) {
+      if (opt.short) flags.push(opt.short.replace(/^-+/, ""));
+      if (opt.long) flags.push(opt.long.replace(/^-+/, "").replace(/=$/, ""));
+      if (opt.flag) flags.push(opt.flag.replace(/^-+/, "").replace(/=$/, ""));
     }
 
     return flags;
