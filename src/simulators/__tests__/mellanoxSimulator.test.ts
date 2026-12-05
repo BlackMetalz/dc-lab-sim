@@ -81,7 +81,7 @@ describe("MellanoxSimulator", () => {
       );
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("Device type:    ConnectX");
+      expect(result.output).toContain("Device type:    ConnectX7");
       expect(result.output).toContain(
         "Device:         /dev/mst/mt4129_pciconf0",
       );
@@ -94,7 +94,8 @@ describe("MellanoxSimulator", () => {
       );
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("Device type:    BlueField2");
+      // mt41692 is BlueField-3 silicon, not BlueField-2.
+      expect(result.output).toContain("Device type:    BlueField3");
       expect(result.output).toContain(
         "Device:         /dev/mst/mt41692_pciconf0",
       );
@@ -277,6 +278,72 @@ describe("MellanoxSimulator", () => {
       ]) {
         expect(simulator.execute(parse(cmd), context).exitCode, cmd).toBe(0);
       }
+    });
+  });
+  describe("mlxconfig parameter filtering", () => {
+    const dpu = "/dev/mst/mt41692_pciconf0";
+    const hca = "/dev/mst/mt4129_pciconf0";
+
+    const run = (cmd: string) => simulator.execute(parse(cmd), context);
+
+    it("prints only the parameter that was asked for", () => {
+      const result = run(`mlxconfig -d ${dpu} q INTERNAL_CPU_OFFLOAD_ENGINE`);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("INTERNAL_CPU_OFFLOAD_ENGINE");
+      expect(result.output).not.toContain("INTERNAL_CPU_MODEL");
+      expect(result.output).not.toContain("SRIOV_EN");
+    });
+
+    it("prints several named parameters in the order given", () => {
+      const result = run(
+        `mlxconfig -d ${dpu} q INTERNAL_CPU_OFFLOAD_ENGINE INTERNAL_CPU_MODEL`,
+      );
+
+      const offload = result.output.indexOf("INTERNAL_CPU_OFFLOAD_ENGINE");
+      const model = result.output.indexOf("INTERNAL_CPU_MODEL");
+      expect(offload).toBeGreaterThan(-1);
+      expect(model).toBeGreaterThan(offload);
+    });
+
+    it("prints the whole table when no parameter is named", () => {
+      const result = run(`mlxconfig -d ${dpu} q`);
+
+      expect(result.output).toContain("INTERNAL_CPU_MODEL");
+      expect(result.output).toContain("INTERNAL_CPU_OFFLOAD_ENGINE");
+      expect(result.output).toContain("SRIOV_EN");
+    });
+
+    it("reads DPU mode as ENABLED(0) on the offload engine", () => {
+      // The mocked BlueField is in DPU mode, which the offload engine
+      // reports as ENABLED(0) -- the opposite number to INTERNAL_CPU_MODEL.
+      const result = run(`mlxconfig -d ${dpu} q INTERNAL_CPU_OFFLOAD_ENGINE`);
+
+      expect(result.output).toContain("ENABLED(0)");
+      expect(result.output).not.toContain("DISABLED(1)");
+    });
+
+    it("rejects a parameter the device does not have", () => {
+      const result = run(`mlxconfig -d ${dpu} q LINK_TYPE_P1`);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain(
+        'The configuration parameter "LINK_TYPE_P1" is not supported',
+      );
+    });
+
+    it("gives a ConnectX its own parameters, with no embedded CPU ones", () => {
+      const result = run(`mlxconfig -d ${hca} q`);
+
+      expect(result.output).toContain("LINK_TYPE_P1");
+      expect(result.output).not.toContain("INTERNAL_CPU");
+    });
+
+    it("rejects an embedded-CPU parameter on a ConnectX", () => {
+      const result = run(`mlxconfig -d ${hca} q INTERNAL_CPU_OFFLOAD_ENGINE`);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("is not supported");
     });
   });
 });

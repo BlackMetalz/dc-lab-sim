@@ -16,6 +16,15 @@ import type {
 // Alias for shorter code
 type HCA = InfiniBandHCA;
 
+/** One row of the mlxconfig configuration table. */
+interface MlxConfigParam {
+  name: string;
+  /** Factory value, as the Default column prints it. */
+  default: string;
+  /** Value in force, shown in both Current and Next Boot. */
+  current: string;
+}
+
 export class MellanoxSimulator extends BaseSimulator {
   private mstStarted: boolean = false;
 
@@ -256,35 +265,9 @@ export class MellanoxSimulator extends BaseSimulator {
     // Continue with query/set logic...
 
     // Query configuration
-    // Per spec Section 5.2: Configuration table with Default/Current/Next Boot columns
     const command = parsed.subcommands[0] || parsed.positionalArgs[0];
     if (command === "q" || command === "query") {
-      // Check if device is a BlueFieldDPU (has mode property)
-      const isDPU = "mode" in device && "armOS" in device;
-      const cpuModel = isDPU
-        ? (device as BlueFieldDPU).mode.internalCpuModel
-        : 0;
-      const nicMode = isDPU && cpuModel === 1 ? "SEPARATED_HOST" : "BASIC";
-
-      let output = `\nDevice #1:\n`;
-      output += `----------\n\n`;
-      output += `Device type:    ${isDPU ? "BlueField2" : "ConnectX"}\n`;
-      output += `Device:         ${device.devicePath}\n`;
-      output += `PCI device:     ${device.pciAddress || "N/A"}\n`;
-      output += `Configurations:                              Default         Current         Next Boot\n`;
-      output += `         INTERNAL_CPU_MODEL                  0               ${cpuModel}               ${cpuModel}\n`;
-      output += `         INTERNAL_CPU_PAGE_SUPPLIER          0               ${cpuModel}               ${cpuModel}\n`;
-      output += `         INTERNAL_CPU_ESWITCH_MANAGER        0               ${cpuModel}               ${cpuModel}\n`;
-      output += `         INTERNAL_CPU_IB_VPORT0              0               ${cpuModel}               ${cpuModel}\n`;
-      output += `         INTERNAL_CPU_OFFLOAD_ENGINE         0               ${cpuModel}               ${cpuModel}\n`;
-      output += `         NIC_MODE                            BASIC           ${nicMode}           ${nicMode}\n`;
-      output += `         PF_BAR2_ENABLE                      0               0               0\n`;
-      output += `         PER_PF_NUM_SF                       0               0               0\n`;
-      output += `         SRIOV_EN                            True            True            True\n`;
-      output += `         NUM_OF_VFS                          16              16              16\n`;
-      output += `         PCI_SWITCH_PORT_CONFIG               0               0               0\n\n`;
-
-      return this.createSuccess(output);
+      return this.renderMlxConfigQuery(device, parsed);
     }
 
     // Set configuration
@@ -362,6 +345,141 @@ export class MellanoxSimulator extends BaseSimulator {
     }
 
     return this.createError("Usage: mlxconfig -d <device> <q|s> [KEY=VALUE]");
+  }
+
+  /**
+   * Render `mlxconfig -d <device> q [PARAM ...]`.
+   *
+   * The real tool prints the whole configuration table when no parameter is
+   * named, and only the named rows otherwise, which is how an operator reads
+   * one setting without scrolling past forty.
+   *
+   * Values carry the enum name and its number, the way mlxconfig prints them
+   * (ENABLED(0)), because the number alone is ambiguous: on a BlueField,
+   * INTERNAL_CPU_MODEL is 1 in DPU mode while INTERNAL_CPU_OFFLOAD_ENGINE is
+   * 0 in the same mode.
+   */
+  private renderMlxConfigQuery(
+    device: BlueFieldDPU | HCA,
+    parsed: ParsedCommand,
+  ): CommandResult {
+    const isDPU = "mode" in device && "armOS" in device;
+    const params = isDPU
+      ? this.blueFieldConfigParams(device as BlueFieldDPU)
+      : this.connectXConfigParams(device as HCA);
+
+    // Everything after "q" names a parameter to show.
+    const args = [...parsed.subcommands, ...parsed.positionalArgs];
+    const verb = args.findIndex((arg) => arg === "q" || arg === "query");
+    const requested = verb >= 0 ? args.slice(verb + 1) : [];
+
+    let rows = params;
+    if (requested.length > 0) {
+      const known = new Set(params.map((p) => p.name));
+      const unknown = requested.find((name) => !known.has(name));
+      if (unknown) {
+        return this.createError(
+          `-E- Failed to query device: ${device.devicePath}. ` +
+            `The configuration parameter "${unknown}" is not supported by this device.`,
+        );
+      }
+      rows = requested.map(
+        (name) => params.find((p) => p.name === name) as MlxConfigParam,
+      );
+    }
+
+    const deviceType = isDPU
+      ? device.devicePath.includes("mt41692")
+        ? "BlueField3"
+        : "BlueField2"
+      : // mlxconfig prints the silicon name without punctuation
+        ((device as HCA).caType || "ConnectX").split(" ")[0].replace(/-/g, "");
+
+    let output = `\nDevice #1:\n`;
+    output += `----------\n\n`;
+    output += `Device type:    ${deviceType}\n`;
+    output += `Device:         ${device.devicePath}\n`;
+    output += `PCI device:     ${device.pciAddress || "N/A"}\n`;
+    output += `Configurations:                              Default         Current         Next Boot\n`;
+    for (const row of rows) {
+      output += `         ${row.name.padEnd(36)}${row.default.padEnd(16)}${row.current.padEnd(16)}${row.current}\n`;
+    }
+
+    return this.createSuccess(output);
+  }
+
+  /**
+   * The mode parameters of a BlueField.
+   *
+   * DPU mode is the factory default, so the Default column always shows it.
+   * BlueField-2 leaves DPU mode by setting INTERNAL_CPU_MODEL to
+   * SEPARATED_HOST(0); BlueField-3 keeps the embedded CPU and turns
+   * INTERNAL_CPU_OFFLOAD_ENGINE off instead.
+   */
+  private blueFieldConfigParams(dpu: BlueFieldDPU): MlxConfigParam[] {
+    const dpuMode = dpu.mode.mode === "DPU";
+    const isBF3 = dpu.devicePath.includes("mt41692");
+
+    const cpuModel = dpuMode || isBF3 ? "EMBEDDED_CPU(1)" : "SEPARATED_HOST(0)";
+    const owner = dpuMode ? "ECPF(0)" : "EXT_HOST_PF(1)";
+    const offloadEngine = dpuMode ? "ENABLED(0)" : "DISABLED(1)";
+
+    return [
+      {
+        name: "INTERNAL_CPU_MODEL",
+        default: "EMBEDDED_CPU(1)",
+        current: cpuModel,
+      },
+      {
+        name: "INTERNAL_CPU_PAGE_SUPPLIER",
+        default: "ECPF(0)",
+        current: owner,
+      },
+      {
+        name: "INTERNAL_CPU_ESWITCH_MANAGER",
+        default: "ECPF(0)",
+        current: owner,
+      },
+      { name: "INTERNAL_CPU_IB_VPORT0", default: "ECPF(0)", current: owner },
+      {
+        name: "INTERNAL_CPU_OFFLOAD_ENGINE",
+        default: "ENABLED(0)",
+        current: offloadEngine,
+      },
+      { name: "PF_BAR2_ENABLE", default: "False(0)", current: "False(0)" },
+      { name: "PER_PF_NUM_SF", default: "False(0)", current: "False(0)" },
+      { name: "SRIOV_EN", default: "True(1)", current: "True(1)" },
+      { name: "NUM_OF_VFS", default: "16", current: "16" },
+    ];
+  }
+
+  /**
+   * The configuration of a ConnectX HCA, which has no embedded CPU and so
+   * none of the INTERNAL_CPU_* parameters. LINK_TYPE_P<n> selects InfiniBand
+   * or Ethernet on the port -- it has nothing to do with DPU and NIC mode.
+   */
+  private connectXConfigParams(hca: HCA): MlxConfigParam[] {
+    const linkType = (index: number) =>
+      hca.ports?.[index]?.linkLayer === "Ethernet" ? "ETH(2)" : "IB(1)";
+
+    return [
+      { name: "MEMIC_BAR_SIZE", default: "0", current: "0" },
+      {
+        name: "MEMIC_SIZE_LIMIT",
+        default: "_256KB(1)",
+        current: "_256KB(1)",
+      },
+      {
+        name: "HOST_CHAINING_MODE",
+        default: "DISABLED(0)",
+        current: "DISABLED(0)",
+      },
+      { name: "SRIOV_EN", default: "True(1)", current: "True(1)" },
+      { name: "NUM_OF_VFS", default: "16", current: "16" },
+      { name: "LINK_TYPE_P1", default: "IB(1)", current: linkType(0) },
+      { name: "LINK_TYPE_P2", default: "IB(1)", current: linkType(1) },
+      { name: "ROCE_CC_PRIO_MASK_P1", default: "255", current: "255" },
+    ];
   }
 
   // mlxlink - Link diagnostics
