@@ -3,6 +3,7 @@ import { LinuxUtilsSimulator } from "../linuxUtilsSimulator";
 import { useSimulationStore } from "@/store/simulationStore";
 import { parse } from "@/utils/commandParser";
 import type { CommandContext } from "@/types/commands";
+import { READABLE_FILE_PATHS } from "@/data/simulatedFilesystem";
 
 // Mock the store
 vi.mock("@/store/simulationStore");
@@ -1072,6 +1073,23 @@ describe("LinuxUtilsSimulator", () => {
 
       expect(result.exitCode).not.toBe(0);
       expect(result.output).toContain("No such file or directory");
+    });
+  });
+  // ============================================
+  // Shared filesystem data
+  // ============================================
+  describe("READABLE_FILE_PATHS", () => {
+    /**
+     * Tab completion offers these paths, so every one has to be readable.
+     * This is what keeps the two from drifting apart when a file is added.
+     */
+    it("every advertised path can be read back through cat", () => {
+      for (const path of READABLE_FILE_PATHS) {
+        const result = simulator.execute(parse(`cat ${path}`), context);
+
+        expect(result.exitCode, path).toBe(0);
+        expect(result.output, path).not.toContain("No such file or directory");
+      }
     });
   });
 });

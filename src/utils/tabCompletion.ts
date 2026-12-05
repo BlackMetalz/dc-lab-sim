@@ -10,6 +10,10 @@
 
 import { peekCommandDefinitionRegistry } from "@/cli/CommandDefinitionRegistry";
 import { useSimulationStore } from "@/store/simulationStore";
+import {
+  READABLE_FILE_PATHS,
+  SIMULATED_DIRECTORIES,
+} from "@/data/simulatedFilesystem";
 import { TERMINAL_COMMANDS } from "@/data/registeredCommands";
 
 // ============================================================================
@@ -363,51 +367,77 @@ export const SYSTEMCTL_SERVICES: string[] = [
 ];
 
 /**
- * Simulated file paths for completion
+ * Directory tree offered for path completion.
+ *
+ * Built from the filesystem the ls/cat simulator serves, so completion can
+ * only suggest a path that is actually there, and a file added to the
+ * simulator shows up here without a second list to remember.
  */
-export const SIMULATED_PATHS: Record<string, string[]> = {
-  "/": [
-    "root",
-    "home",
-    "etc",
-    "var",
-    "usr",
-    "tmp",
-    "opt",
-    "dev",
-    "proc",
-    "sys",
-  ],
-  "/root": [".bashrc", ".profile", "scripts", "data", "logs"],
-  "/etc": [
-    "nvidia",
-    "slurm",
-    "docker",
-    "infiniband",
-    "hosts",
-    "fstab",
-    "passwd",
-  ],
-  "/etc/slurm": ["slurm.conf", "gres.conf", "cgroup.conf", "topology.conf"],
-  "/etc/nvidia": ["nvswitch", "fabricmanager"],
-  "/var/log": ["nvidia", "slurm", "messages", "syslog", "dmesg"],
-  "/opt": ["nvidia", "mellanox", "slurm"],
-  "/usr/local": ["cuda", "bin", "lib"],
-  "/dev": [
-    "mst",
-    "nvidia0",
-    "nvidia1",
-    "nvidia2",
-    "nvidia3",
-    "nvidia4",
-    "nvidia5",
-    "nvidia6",
-    "nvidia7",
-    "nvidiactl",
-    "nvidia-uvm",
-    "infiniband",
-  ],
-};
+function buildPathTree(): Record<string, string[]> {
+  const tree: Record<string, string[]> = {};
+
+  const add = (dir: string, name: string) => {
+    const entries = (tree[dir] ??= []);
+    if (!entries.includes(name)) entries.push(name);
+  };
+
+  for (const [dir, entries] of Object.entries(SIMULATED_DIRECTORIES)) {
+    for (const entry of entries) add(dir, entry[6]);
+  }
+
+  // Readable files reach deeper than the listings do (/proc/driver/nvidia/...),
+  // so register every directory on the way to each one.
+  for (const path of READABLE_FILE_PATHS) {
+    const segments = path.split("/").filter(Boolean);
+    for (let i = 0; i < segments.length; i++) {
+      const dir = i === 0 ? "/" : `/${segments.slice(0, i).join("/")}`;
+      add(dir, segments[i]);
+    }
+  }
+
+  return tree;
+}
+
+/** The fixed part of the tree, which never changes between completions. */
+const STATIC_PATH_TREE = buildPathTree();
+
+/**
+ * Simulated file paths for completion. The fixed tree plus the device nodes
+ * of the running cluster, whose ids follow the selected architecture.
+ */
+export function getSimulatedPaths(): Record<string, string[]> {
+  const tree: Record<string, string[]> = { ...STATIC_PATH_TREE };
+
+  const mstDevices = getMstDevicePaths().map((path) =>
+    path.slice("/dev/mst/".length),
+  );
+  if (mstDevices.length > 0) {
+    tree["/dev/mst"] = mstDevices;
+    tree["/dev"] = [...new Set([...(tree["/dev"] ?? []), "mst"])];
+  }
+
+  for (const id of getRshimIds()) {
+    tree[`/dev/rshim${id}`] = ["boot", "console", "misc", "rshim"];
+    tree["/dev"] = [...new Set([...(tree["/dev"] ?? []), `rshim${id}`])];
+  }
+
+  return tree;
+}
+
+/** Ids of the BlueField rshim devices the current node exposes. */
+function getRshimIds(): number[] {
+  try {
+    const state = useSimulationStore.getState();
+    const nodes = state?.cluster?.nodes ?? [];
+    const node =
+      nodes.find((n) => n.id === state.selectedNode) ?? nodes[0] ?? undefined;
+    return (node?.dpus ?? [])
+      .filter((dpu) => dpu.rshimAvailable)
+      .map((dpu) => dpu.id);
+  } catch {
+    return [];
+  }
+}
 
 /**
  * MFT (Mellanox Firmware Tools) commands. These address the NIC through the
@@ -647,7 +677,7 @@ export function completePath(prefix: string): CompletionResult {
   const dir = lastSlash >= 0 ? prefix.substring(0, lastSlash) || "/" : "/root";
   const partial = lastSlash >= 0 ? prefix.substring(lastSlash + 1) : prefix;
 
-  const entries = SIMULATED_PATHS[dir] || [];
+  const entries = getSimulatedPaths()[dir] || [];
   const matches = filterCompletions(entries, partial);
 
   // Build full paths
@@ -819,10 +849,18 @@ export function getCompletionSuffix(result: CompletionResult): string {
     return " ";
   }
 
-  // Paths might need trailing slash for directories
+  // A directory is not the end of the path: close it with a slash so the
+  // next Tab walks into it, the way a shell does. Only a file gets a space.
   if (result.type === "path") {
+    const completed = result.completions[0];
+    if (completed && isSimulatedDirectory(completed)) return "/";
     return " ";
   }
 
   return "";
+}
+
+/** True when the completed path has entries of its own. */
+function isSimulatedDirectory(path: string): boolean {
+  return getSimulatedPaths()[path] !== undefined;
 }

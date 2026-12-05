@@ -3,7 +3,7 @@ import {
   AVAILABLE_COMMANDS,
   COMMAND_SUBCOMMANDS,
   COMMON_FLAGS,
-  SIMULATED_PATHS,
+  getSimulatedPaths,
   parseCompletionContext,
   findCommonPrefix,
   filterCompletions,
@@ -44,10 +44,11 @@ describe("Tab Completion - Data Structures", () => {
   });
 
   it("should have simulated paths defined", () => {
-    expect(SIMULATED_PATHS["/"]).toBeDefined();
-    expect(SIMULATED_PATHS["/root"]).toBeDefined();
-    expect(SIMULATED_PATHS["/etc"]).toBeDefined();
-    expect(SIMULATED_PATHS["/etc/slurm"]).toBeDefined();
+    const paths = getSimulatedPaths();
+    expect(paths["/"]).toBeDefined();
+    expect(paths["/root"]).toBeDefined();
+    expect(paths["/etc"]).toBeDefined();
+    expect(paths["/etc/slurm"]).toBeDefined();
   });
 });
 
@@ -413,10 +414,20 @@ describe("Tab Completion - Completion Suffix", () => {
     expect(getCompletionSuffix(result)).toBe(" ");
   });
 
-  it("should add space after path", () => {
+  it("should add a slash after a directory, so Tab can walk into it", () => {
     const result = {
       completions: ["/etc/slurm"],
       commonPrefix: "/etc/slurm",
+      isPartial: false,
+      type: "path" as const,
+    };
+    expect(getCompletionSuffix(result)).toBe("/");
+  });
+
+  it("should add a space after a file, which ends the path", () => {
+    const result = {
+      completions: ["/etc/slurm/slurm.conf"],
+      commonPrefix: "/etc/slurm/slurm.conf",
       isPartial: false,
       type: "path" as const,
     };
@@ -445,5 +456,42 @@ describe("command completion covers the terminal's commands", () => {
       const result = getCompletions(command.slice(0, 4));
       expect(result.completions, command).toContain(command);
     }
+  });
+});
+
+describe("Tab Completion - Simulated filesystem paths", () => {
+  it("walks down to a file the cat simulator serves", () => {
+    expect(getCompletions("cat /proc/").completions).toContain("/proc/driver");
+    expect(getCompletions("cat /proc/driver/").completions).toContain(
+      "/proc/driver/nvidia",
+    );
+    expect(getCompletions("cat /proc/driver/nvidia/").completions).toContain(
+      "/proc/driver/nvidia/version",
+    );
+  });
+
+  it("offers config files that only cat knows about", () => {
+    const etc = getCompletions("cat /etc/").completions;
+
+    expect(etc).toContain("/etc/nccl.conf");
+    expect(etc).toContain("/etc/fstab");
+    expect(etc).toContain("/etc/docker");
+  });
+
+  it("offers the MST device nodes under /dev", () => {
+    expect(getCompletions("ls /dev/").completions).toContain("/dev/mst");
+
+    const devices = getCompletions("mlxconfig -d /dev/mst/").completions;
+    expect(devices.length).toBeGreaterThan(0);
+    for (const device of devices) {
+      expect(device).toMatch(/^\/dev\/mst\/mt\d+_pciconf\d+$/);
+    }
+  });
+
+  it("offers the rshim control files", () => {
+    const rshim = getCompletions("cat /dev/rshim0/").completions;
+
+    expect(rshim).toContain("/dev/rshim0/misc");
+    expect(rshim).toContain("/dev/rshim0/boot");
   });
 });

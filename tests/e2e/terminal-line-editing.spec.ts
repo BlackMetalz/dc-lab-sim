@@ -83,3 +83,39 @@ test.describe("Terminal line editing", () => {
     expect(output).not.toContain("command not found");
   });
 });
+
+test.describe("Terminal path completion", () => {
+  test("Tab walks down a path to a file and runs it", async ({ page }) => {
+    await openTerminal(page);
+
+    await page.keyboard.type("cat /proc/dri", { delay: 20 });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(250);
+    // A directory completes with a trailing slash, so the next Tab can go on.
+    expect(await terminalText(page)).toContain("cat /proc/driver/");
+
+    await page.keyboard.type("nvi", { delay: 20 });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(250);
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(250);
+    expect(await terminalText(page)).toContain("/proc/driver/nvidia/version");
+
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(700);
+    expect(await terminalText(page)).toContain("NVRM version:");
+  });
+
+  test("Tab offers the MST device nodes", async ({ page }) => {
+    await openTerminal(page);
+
+    await page.keyboard.type("mlxconfig -d /dev/ms", { delay: 20 });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(250);
+    expect(await terminalText(page)).toContain("/dev/mst/");
+
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(250);
+    expect(await terminalText(page)).toMatch(/mt\d+_pciconf0/);
+  });
+});
