@@ -6,6 +6,13 @@ import type {
 } from "@/types/commands";
 import { BaseSimulator } from "./BaseSimulator";
 import { getIBStandardName } from "./infinibandSimulator";
+import {
+  buildSwitchPort,
+  describeFabricLids,
+  parseLidDevice,
+  resolveFabricLid,
+  type FabricSwitch,
+} from "@/utils/fabricInventory";
 import type {
   BlueFieldDPU,
   DGXNode,
@@ -241,6 +248,26 @@ export class MellanoxSimulator extends BaseSimulator {
       return this.createMissingArgumentError("mlxconfig", "-d <device>"); // Exit 1
     }
 
+    // mlxconfig also reaches devices in band by LID, which is how a switch
+    // is configured from a host instead of from its own console.
+    const lid = parseLidDevice(deviceName);
+    if (lid !== null) {
+      const target = resolveFabricLid(this.resolveAllNodes(context), node, lid);
+      if (!target) {
+        return {
+          output:
+            `\x1b[31m-E- Failed to open device: ${deviceName}. ` +
+            `No device in the fabric answers to LID ${lid}.\x1b[0m\n\n` +
+            describeFabricLids(this.resolveAllNodes(context), node),
+          exitCode: 2,
+        };
+      }
+      if (target.kind === "switch") {
+        return this.handleMLXConfigSwitch(parsed, target.sw, deviceName);
+      }
+      return this.renderMlxConfigQuery(target.hca, parsed, deviceName);
+    }
+
     // Resolve by exact device path. DPU and HCA paths use distinct mst device
     // ID prefixes (mt41692/mt41686 vs mt4123/mt4129/...), so an exact match
     // never collides between the two -- every real invocation passes a full
@@ -362,6 +389,8 @@ export class MellanoxSimulator extends BaseSimulator {
   private renderMlxConfigQuery(
     device: BlueFieldDPU | HCA,
     parsed: ParsedCommand,
+    /** How the device was addressed; the tool echoes that, not a canonical path. */
+    deviceLabel: string = device.devicePath,
   ): CommandResult {
     const isDPU = "mode" in device && "armOS" in device;
     const params = isDPU
@@ -379,7 +408,7 @@ export class MellanoxSimulator extends BaseSimulator {
       const unknown = requested.find((name) => !known.has(name));
       if (unknown) {
         return this.createError(
-          `-E- Failed to query device: ${device.devicePath}. ` +
+          `-E- Failed to query device: ${deviceLabel}. ` +
             `The configuration parameter "${unknown}" is not supported by this device.`,
         );
       }
@@ -395,17 +424,84 @@ export class MellanoxSimulator extends BaseSimulator {
       : // mlxconfig prints the silicon name without punctuation
         ((device as HCA).caType || "ConnectX").split(" ")[0].replace(/-/g, "");
 
+    return this.createSuccess(
+      this.formatMlxConfigTable(
+        deviceType,
+        deviceLabel,
+        device.pciAddress || "N/A",
+        rows,
+      ),
+    );
+  }
+
+  /** The device header and configuration table mlxconfig prints for a query. */
+  private formatMlxConfigTable(
+    deviceType: string,
+    deviceLabel: string,
+    pciDevice: string,
+    rows: MlxConfigParam[],
+  ): string {
     let output = `\nDevice #1:\n`;
     output += `----------\n\n`;
     output += `Device type:    ${deviceType}\n`;
-    output += `Device:         ${device.devicePath}\n`;
-    output += `PCI device:     ${device.pciAddress || "N/A"}\n`;
+    output += `Device:         ${deviceLabel}\n`;
+    output += `PCI device:     ${pciDevice}\n`;
     output += `Configurations:                              Default         Current         Next Boot\n`;
     for (const row of rows) {
       output += `         ${row.name.padEnd(36)}${row.default.padEnd(16)}${row.current.padEnd(16)}${row.current}\n`;
     }
+    return output;
+  }
 
-    return this.createSuccess(output);
+  /**
+   * mlxconfig against a switch reached in band.
+   *
+   * It reads and writes the switch's non-volatile configuration -- the port
+   * split layout and the like. It is not a firmware query: no version, PSID
+   * or GUID appears here. Reading those is flint's job.
+   */
+  private handleMLXConfigSwitch(
+    parsed: ParsedCommand,
+    sw: FabricSwitch,
+    deviceLabel: string,
+  ): CommandResult {
+    const args = [...parsed.subcommands, ...parsed.positionalArgs];
+    const verb = args.find(
+      (arg) => arg === "q" || arg === "query" || arg === "s" || arg === "set",
+    );
+
+    if (verb === "s" || verb === "set") {
+      return this.createError(
+        `-E- Setting switch configuration over the fabric is not simulated. ` +
+          `Query it with: mlxconfig -d ${deviceLabel} q`,
+      );
+    }
+
+    const params: MlxConfigParam[] = [
+      { name: "SPLIT_MODE", default: "NO_SPLIT(0)", current: "NO_SPLIT(0)" },
+      { name: "SPLIT_PORT", default: "None(0)", current: "None(0)" },
+    ];
+
+    const verbIndex = args.findIndex((arg) => arg === "q" || arg === "query");
+    const requested = verbIndex >= 0 ? args.slice(verbIndex + 1) : [];
+    let rows = params;
+    if (requested.length > 0) {
+      const known = new Set(params.map((param) => param.name));
+      const unknown = requested.find((name) => !known.has(name));
+      if (unknown) {
+        return this.createError(
+          `-E- Failed to query device: ${deviceLabel}. ` +
+            `The configuration parameter "${unknown}" is not supported by this device.`,
+        );
+      }
+      rows = requested.map(
+        (name) => params.find((param) => param.name === name) as MlxConfigParam,
+      );
+    }
+
+    return this.createSuccess(
+      this.formatMlxConfigTable(sw.spec.asic, deviceLabel, "N/A", rows),
+    );
   }
 
   /**
@@ -508,6 +604,43 @@ export class MellanoxSimulator extends BaseSimulator {
       return this.createMLXLinkMissingDeviceError(node, parsed);
     }
 
+    // An in-band device (lid-<LID>) reaches whatever the subnet manager gave
+    // that LID -- a switch as readily as an HCA -- so it is resolved against
+    // the fabric, not against this host's MST devices.
+    const lid = parseLidDevice(devicePath);
+    if (lid !== null) {
+      const target = resolveFabricLid(this.resolveAllNodes(context), node, lid);
+      if (!target) {
+        return {
+          output:
+            `\x1b[31m-E- Failed to open device: ${devicePath}. ` +
+            `No device in the fabric answers to LID ${lid}.\x1b[0m\n\n` +
+            describeFabricLids(this.resolveAllNodes(context), node),
+          exitCode: 1,
+        };
+      }
+      if (target.kind === "switch") {
+        return this.renderMLXLinkSwitch(parsed, target.sw, devicePath);
+      }
+      // The LID names one port, so that is the port to report unless -p
+      // overrides it.
+      const portNumber = this.getFlagNumber(
+        parsed,
+        ["p", "port"],
+        target.port.portNumber,
+      );
+      const port =
+        target.hca.ports.find((p) => p.portNumber === portNumber) ??
+        target.port;
+      return this.renderMLXLinkView(
+        parsed,
+        target.hca,
+        port,
+        devicePath,
+        portNumber,
+      );
+    }
+
     const hca = this.resolveMLXLinkHCA(node, devicePath);
     if (!hca) {
       return {
@@ -527,6 +660,65 @@ export class MellanoxSimulator extends BaseSimulator {
       );
     }
 
+    return this.renderMLXLinkView(parsed, hca, port, devicePath, portNumber);
+  }
+
+  /**
+   * mlxlink against a switch reached in band. A switch has 64 ports and no
+   * default one worth guessing, so -p is required here even though it is
+   * optional for a two-port HCA.
+   */
+  private renderMLXLinkSwitch(
+    parsed: ParsedCommand,
+    sw: FabricSwitch,
+    devicePath: string,
+  ): CommandResult {
+    const portNumber = this.getFlagNumber(parsed, ["p", "port"], 0);
+    if (portNumber < 1) {
+      return this.createError(
+        `-E- ${devicePath} is a ${sw.model} switch (${sw.name}), so -p is required.\n` +
+          `Ports 1..${sw.portCount} are available, e.g. mlxlink -d ${devicePath} -p 1`,
+      );
+    }
+    if (portNumber > sw.portCount) {
+      return this.createError(
+        `-E- Port ${portNumber} is not available on ${devicePath}. ` +
+          `${sw.model} has ports 1..${sw.portCount}.`,
+      );
+    }
+
+    const port = buildSwitchPort(sw, portNumber);
+    return this.renderMLXLinkView(
+      parsed,
+      this.switchAsDevice(sw, port),
+      port,
+      devicePath,
+      portNumber,
+    );
+  }
+
+  /**
+   * Present a switch to the mlxlink renderers, which read a device for its
+   * silicon name and a stable id to vary per-lane figures by.
+   */
+  private switchAsDevice(sw: FabricSwitch, port: InfiniBandPort): HCA {
+    return {
+      id: sw.lid,
+      devicePath: `lid-${sw.lid}`,
+      caType: `${sw.model} (${sw.spec.asic})`,
+      firmwareVersion: sw.spec.firmwareVersion,
+      ports: [port],
+    };
+  }
+
+  /** Pick the mlxlink view the flags ask for and render it. */
+  private renderMLXLinkView(
+    parsed: ParsedCommand,
+    hca: HCA,
+    port: InfiniBandPort,
+    devicePath: string,
+    portNumber: number,
+  ): CommandResult {
     const unsupported = this.findUnsupportedMLXLinkFlag(parsed);
     if (unsupported) {
       return this.createError(
@@ -568,7 +760,7 @@ export class MellanoxSimulator extends BaseSimulator {
       portNumber,
     );
     output += "Vendor                          : Mellanox\n";
-    output += "Part Number                     : MCP1650-H001E30\n\n";
+    output += `Part Number                     : ${this.mlxLinkCable(port).partNumber}\n\n`;
     output +=
       port.state === "Active"
         ? "\x1b[32m✓ Link is healthy\x1b[0m\n"
@@ -707,6 +899,33 @@ export class MellanoxSimulator extends BaseSimulator {
    * The speeds the cable supports are not part of this block in the real
    * tool: they live in Supported Info, which mlxlink prints alongside it.
    */
+  /**
+   * The cable a port of this rate is wired with. The form factor follows the
+   * rate, and the part number names the cable that carries it: OSFP from
+   * NDR, QSFP56 for HDR, QSFP28 for EDR.
+   */
+  private mlxLinkCable(port: InfiniBandPort): {
+    identifier: string;
+    partNumber: string;
+    distance: string;
+  } {
+    if (port.rate >= 400) {
+      return { identifier: "OSFP", partNumber: "MCP4Y10-N001", distance: "1" };
+    }
+    if (port.rate >= 200) {
+      return {
+        identifier: "QSFP56",
+        partNumber: "MCP1650-H001E30",
+        distance: "1",
+      };
+    }
+    return {
+      identifier: "QSFP28",
+      partNumber: "MCP1600-C003E30N",
+      distance: "3",
+    };
+  }
+
   private formatMLXLinkModule(port: InfiniBandPort): string {
     // Serial numbers are per module, so derive a stable one from the port GUID
     // rather than inventing a fresh value on every call.
@@ -715,14 +934,7 @@ export class MellanoxSimulator extends BaseSimulator {
       .slice(-5)
       .toUpperCase();
     const standard = getIBStandardName(port.rate);
-    // The form factor follows the rate, and the part number names the cable
-    // that carries it: OSFP from NDR, QSFP56 for HDR, QSFP28 for EDR.
-    const [identifier, partNumber, distance] =
-      port.rate >= 400
-        ? ["OSFP", "MCP4Y10-N001", "1"]
-        : port.rate >= 200
-          ? ["QSFP56", "MCP1650-H001E30", "1"]
-          : ["QSFP28", "MCP1600-C003E30N", "3"];
+    const { identifier, partNumber, distance } = this.mlxLinkCable(port);
 
     const rows: [string, string][] = [
       ["Identifier", identifier],
@@ -917,12 +1129,13 @@ export class MellanoxSimulator extends BaseSimulator {
     const vary = (lane: number, spread: number) =>
       ((hca.id + 1) * 7919 + lane * 104729) % spread;
 
-    // ConnectX-7 moved to a 7nm SerDes, which reports a figure of merit
-    // instead of a measured eye.
+    // ConnectX-7 and Quantum-2 moved to a 7nm SerDes, which reports a figure
+    // of merit instead of a measured eye.
     const generation = Number(
       /ConnectX-(\d+)/.exec(hca.caType ?? "")?.[1] ?? 6,
     );
-    if (generation >= 7) {
+    const quantum2 = /Quantum2/.test(hca.caType ?? "");
+    if (generation >= 7 || quantum2) {
       return this.formatMLXLinkBlock("EYE Opening Info", [
         ["FOM Mode", "SLRG_FOM_MODE_EYEO"],
         ["Lane", this.formatMLXLinkLanes(lanes)],

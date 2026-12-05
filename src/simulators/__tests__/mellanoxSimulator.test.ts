@@ -378,6 +378,108 @@ describe("MellanoxSimulator", () => {
       expect(result.output).toContain("is not supported");
     });
   });
+  describe("in-band LID addressing", () => {
+    const run = (cmd: string) => simulator.execute(parse(cmd), context);
+
+    it("opens a leaf switch by LID and reports the port", () => {
+      const result = run("mlxlink -d lid-20 -p 5 -c");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Querying QM9700");
+      expect(result.output).toContain("lid-20 port 5");
+      expect(result.output).toContain("Physical Counters and BER Info");
+    });
+
+    it("accepts the hex form of a LID", () => {
+      const result = run("mlxlink -d lid-0x14 -p 5 -c");
+
+      expect(result.exitCode).toBe(0);
+      // 0x14 is LID 20, the same leaf switch -- echoed as the user typed it.
+      expect(result.output).toContain("Querying QM9700");
+      expect(result.output).toContain("lid-0x14 port 5");
+    });
+
+    it("requires -p on a switch, which has 64 ports and no obvious default", () => {
+      const result = run("mlxlink -d lid-20");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("-p is required");
+      expect(result.output).toContain("Ports 1..64");
+    });
+
+    it("rejects a switch port outside the port count", () => {
+      const result = run("mlxlink -d lid-20 -p 99 -c");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("Port 99 is not available");
+    });
+
+    it("resolves a LID that belongs to a local HCA port", () => {
+      const result = run("mlxlink -d lid-101 -c");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Querying ConnectX-7 HCA");
+      expect(result.output).toContain("Physical Counters and BER Info");
+    });
+
+    it("reports a LID that answers to nothing and lists the ones that do", () => {
+      const result = run("mlxlink -d lid-3 -p 1 -m");
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain(
+        "No device in the fabric answers to LID 3",
+      );
+      expect(result.output).toContain("10-13");
+      expect(result.output).toContain("ibswitches");
+      expect(result.output).not.toContain("Module Info");
+    });
+
+    it("reports a switch eye with the FOM the Quantum-2 SerDes measures", () => {
+      const result = run("mlxlink -d lid-20 -p 5 -e");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("EYE Opening Info");
+      expect(result.output).toContain("SLRG_FOM_MODE_EYEO");
+    });
+
+    it("queries switch configuration with mlxconfig, which shows no firmware version", () => {
+      const result = run("mlxconfig -d lid-20 q");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Device type:    Quantum2");
+      expect(result.output).toContain("Device:         lid-20");
+      expect(result.output).toContain("SPLIT_MODE");
+      // The point of the distinction: mlxconfig reads configuration, so the
+      // firmware version a switch inventory needs is not in this output.
+      expect(result.output).not.toContain("FW Version");
+      expect(result.output).not.toContain("PSID");
+    });
+
+    it("names an unsupported switch parameter instead of printing the whole table", () => {
+      const result = run("mlxconfig -d lid-20 q LINK_TYPE_P1");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("LINK_TYPE_P1");
+      expect(result.output).toContain("is not supported");
+    });
+
+    it("declines to set switch configuration over the fabric", () => {
+      const result = run("mlxconfig -d lid-20 s SPLIT_MODE=1");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("not simulated");
+    });
+
+    it("errors on an unknown LID from mlxconfig too", () => {
+      const result = run("mlxconfig -d lid-3 q");
+
+      expect(result.exitCode).toBe(2);
+      expect(result.output).toContain(
+        "No device in the fabric answers to LID 3",
+      );
+    });
+  });
+
   describe("mlxlink -m / -e output format", () => {
     const hca = "/dev/mst/mt4129_pciconf0";
 
