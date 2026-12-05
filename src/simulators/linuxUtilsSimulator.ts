@@ -461,7 +461,49 @@ Feb 12 08:15:23 dgx-00 kernel: [234569.100] XID 79 on GPU 0000:07:00.0: GPU has 
 Feb 12 08:15:24 dgx-00 kernel: [234569.200] NVRM: GPU at 0000:07:00.0: GPU is lost`,
     };
 
+    const fromDevice = this.getDeviceFileContents(resolved, context);
+    if (fromDevice !== undefined) return fromDevice;
+
     return files[resolved];
+  }
+
+  /**
+   * Files under /dev that follow the cluster rather than a fixed table.
+   *
+   * The rshim misc file is the host's control channel to a BlueField: it
+   * carries boot and display settings and the device it is attached to. It
+   * does not report whether the DPU is in DPU or NIC mode -- that comes from
+   * mlxconfig's INTERNAL_CPU_OFFLOAD_ENGINE.
+   */
+  private getDeviceFileContents(
+    resolved: string,
+    context: CommandContext,
+  ): string | undefined {
+    const match = /^\/dev\/rshim(\d+)\/(\w+)$/.exec(resolved);
+    if (!match) return undefined;
+
+    const node = this.resolveNode(context);
+    const dpu = node?.dpus?.find((d) => d.id === Number(match[1]));
+    if (!dpu || !dpu.rshimAvailable) return undefined;
+
+    if (match[2] !== "misc") {
+      // boot, console and rshim are streams, not readable text.
+      return "";
+    }
+
+    const generation = dpu.devicePath.includes("mt41692")
+      ? "BlueField-3"
+      : "BlueField-2";
+    return `DISPLAY_LEVEL   0 (0:basic, 1:advanced, 2:log)
+BOOT_MODE       1 (0:rshim, 1:emmc, 2:emmc-boot-swap)
+BOOT_TIMEOUT    150 (seconds)
+DROP_MODE       0 (0:normal, 1:drop)
+SW_RESET        0 (1: reset)
+DEV_NAME        pcie-${dpu.pciAddress}
+DEV_INFO        ${generation}(Rev 1)
+PEER_MAC        00:1a:ca:ff:ff:0${dpu.id} (rw)
+PXE_ID          0x00000000 (rw)
+VLAN_ID         0 0 (rw)`;
   }
 
   // =========================================================================
@@ -535,10 +577,12 @@ Feb 12 08:15:24 dgx-00 kernel: [234569.200] NVRM: GPU at 0000:07:00.0: GPU is lo
     let all = this.hasAnyFlag(parsed, ["a"]);
     let rawPath = parsed.subcommands[0] || parsed.positionalArgs[0];
 
-    // Handle combined short flags (e.g., -la, -lah, -al) that the parser
-    // treats as a single multi-char flag, consuming the next arg as its value
+    // ls flags take no value, but the parser cannot know that and hands the
+    // following token to the flag instead. `ls -l /dev/mst` therefore lost its
+    // directory and listed the working directory. Take the path back, for a
+    // single flag as well as a combined one (-la, -lah, -al).
     for (const [key, value] of parsed.flags) {
-      if (key.length > 1 && /^[laRrhS]+$/.test(key)) {
+      if (/^[laRrhS]+$/.test(key)) {
         if (key.includes("l")) longFormat = true;
         if (key.includes("a")) all = true;
         if (!rawPath && typeof value === "string" && value !== "true") {
@@ -785,6 +829,64 @@ Feb 12 08:15:24 dgx-00 kernel: [234569.200] NVRM: GPU at 0000:07:00.0: GPU is lo
         ["-rw-r-----", "1", "root", "adm", "45678", "Feb 12 08:15", "dpkg.log"],
       ],
     };
+
+    // /dev/mst and /dev/rshim<N> hold the NIC and DPU device nodes, which
+    // depend on the architecture the cluster is running, so they are built
+    // from the live node instead of being frozen into the table above.
+    const node = this.resolveNode(context);
+    if (node) {
+      const mstDevices = [...(node.hcas ?? []), ...(node.dpus ?? [])]
+        .map((device) => device.devicePath)
+        .filter((path) => path?.startsWith("/dev/mst/"))
+        .map((path) => path.slice("/dev/mst/".length));
+
+      if (mstDevices.length > 0) {
+        directories["/dev/mst"] = mstDevices.map((name, index) => [
+          "crw-------",
+          "1",
+          "root",
+          "root",
+          `240,${index}`,
+          "Jan 10 12:00",
+          name,
+        ]);
+        directories["/dev"] = [
+          ...directories["/dev"],
+          ["drwxr-xr-x", "2", "root", "root", "80", "Jan 10 12:00", "mst"],
+        ];
+      }
+
+      for (const dpu of node.dpus ?? []) {
+        if (!dpu.rshimAvailable) continue;
+        // The rshim device is a directory of control files, not one node.
+        directories[`/dev/rshim${dpu.id}`] = [
+          "boot",
+          "console",
+          "misc",
+          "rshim",
+        ].map((name, index) => [
+          "crw-------",
+          "1",
+          "root",
+          "root",
+          `241,${index}`,
+          "Jan 10 12:00",
+          name,
+        ]);
+        directories["/dev"] = [
+          ...directories["/dev"],
+          [
+            "drwxr-xr-x",
+            "2",
+            "root",
+            "root",
+            "80",
+            "Jan 10 12:00",
+            `rshim${dpu.id}`,
+          ],
+        ];
+      }
+    }
 
     const entries = directories[dirPath];
     if (!entries) {

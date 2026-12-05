@@ -980,4 +980,98 @@ describe("LinuxUtilsSimulator", () => {
       expect(result.exitCode).toBe(0);
     });
   });
+  // ============================================
+  // Device nodes under /dev
+  // ============================================
+  describe("device nodes", () => {
+    /** A node carrying the NIC and DPU device paths ls should surface. */
+    const withDevices = () => {
+      vi.mocked(useSimulationStore.getState).mockReturnValue({
+        cluster: {
+          nodes: [
+            {
+              id: "dgx-00",
+              hostname: "dgx-00.cluster.local",
+              systemType: "DGX-H100",
+              gpus: [],
+              hcas: [
+                { devicePath: "/dev/mst/mt4129_pciconf0" },
+                { devicePath: "/dev/mst/mt4129_pciconf1" },
+              ],
+              dpus: [
+                {
+                  id: 0,
+                  pciAddress: "0000:a3:00.0",
+                  devicePath: "/dev/mst/mt41692_pciconf0",
+                  rshimAvailable: true,
+                },
+              ],
+              slurmState: "idle",
+            },
+          ],
+        },
+      } as unknown as ReturnType<typeof useSimulationStore.getState>);
+    };
+
+    it("keeps the directory argument when a short flag precedes it", () => {
+      withDevices();
+
+      const result = simulator.execute(parse("ls -l /dev/mst"), context);
+
+      // The parser hands /dev/mst to -l as its value; ls has to take it back,
+      // or it lists the working directory instead.
+      expect(result.output).toContain("mt4129_pciconf0");
+      expect(result.output).not.toContain("HPL.dat");
+    });
+
+    it("lists the MST device nodes of the running architecture", () => {
+      withDevices();
+
+      const result = simulator.execute(parse("ls /dev/mst"), context);
+
+      expect(result.output).toContain("mt4129_pciconf0");
+      expect(result.output).toContain("mt4129_pciconf1");
+      expect(result.output).toContain("mt41692_pciconf0");
+    });
+
+    it("shows mst and rshim under /dev", () => {
+      withDevices();
+
+      const result = simulator.execute(parse("ls /dev"), context);
+
+      expect(result.output).toContain("mst");
+      expect(result.output).toContain("rshim0");
+    });
+
+    it("lists the rshim control files", () => {
+      withDevices();
+
+      const result = simulator.execute(parse("ls /dev/rshim0"), context);
+
+      expect(result.output).toContain("misc");
+      expect(result.output).toContain("boot");
+      expect(result.output).toContain("console");
+    });
+
+    it("reads the rshim misc file for the attached BlueField", () => {
+      withDevices();
+
+      const result = simulator.execute(parse("cat /dev/rshim0/misc"), context);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("DEV_NAME        pcie-0000:a3:00.0");
+      expect(result.output).toContain("DEV_INFO        BlueField-3(Rev 1)");
+      expect(result.output).toContain("BOOT_MODE");
+      // The misc file carries boot and display settings, never the DPU/NIC
+      // mode -- that is what makes it the wrong tool for reading the mode.
+      expect(result.output).not.toMatch(/^MODE\b/m);
+    });
+
+    it("does not invent an rshim for a node without one", () => {
+      const result = simulator.execute(parse("cat /dev/rshim0/misc"), context);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("No such file or directory");
+    });
+  });
 });
