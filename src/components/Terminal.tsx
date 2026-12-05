@@ -419,6 +419,7 @@ export const Terminal: React.FC<TerminalProps> = ({
             commandHistory: commandHistoryRef.current,
             historyIndex: historyIndexRef.current,
             currentLine,
+            cursor,
             isExecuting: () => isExecutingRef.current,
             onInterrupt: () => {
               const controller = activeStreamRef.current;
@@ -437,6 +438,7 @@ export const Terminal: React.FC<TerminalProps> = ({
           });
           if (result) {
             currentLine = result.currentLine;
+            cursor = result.cursor ?? result.currentLine.length;
             setCurrentCommand(result.currentLine);
             historyIndexRef.current = result.historyIndex;
           }
@@ -477,6 +479,8 @@ export const Terminal: React.FC<TerminalProps> = ({
     };
 
     let currentLine = "";
+    // Caret position inside currentLine, so the arrow keys can edit mid-line.
+    let cursor = 0;
 
     // ----- Build command router (once per mount) -----
     const router = new CommandRouter();
@@ -1521,6 +1525,7 @@ export const Terminal: React.FC<TerminalProps> = ({
       // term.write(), causing double-display and doubled currentLine.
       term.write(text);
       currentLine += text;
+      cursor = currentLine.length;
       setCurrentCommand(currentLine);
       term.focus();
     };
@@ -1585,6 +1590,7 @@ export const Terminal: React.FC<TerminalProps> = ({
       const newNode = newCluster.nodes[0]?.id || "dgx-00";
       term.reset();
       currentLine = "";
+      cursor = 0;
       commandHistoryRef.current = [];
       historyIndexRef.current = -1;
       setConnectedNode(newNode);

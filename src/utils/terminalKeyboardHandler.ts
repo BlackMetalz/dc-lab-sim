@@ -16,6 +16,12 @@ export interface KeyboardHandlerConfig {
   commandHistory: string[];
   historyIndex: number;
   currentLine: string;
+  /**
+   * Where the caret sits inside currentLine, from 0 to its length. Editing
+   * happens here, not at the end, so the arrow keys can go back into a line
+   * and fix it.
+   */
+  cursor: number;
   currentNode: string;
   onExecute: (cmdLine: string) => void;
   /**
@@ -39,6 +45,8 @@ export interface KeyboardHandlerConfig {
 export interface KeyboardHandlerResult {
   currentLine: string;
   historyIndex: number;
+  /** Caret position in currentLine. Omitted means "at the end of the line". */
+  cursor?: number;
   searchMode?: boolean;
   searchQuery?: string;
 }
@@ -84,10 +92,15 @@ function redrawLine(
   term: XTerm,
   config: KeyboardHandlerConfig,
   line: string,
+  cursor: number = line.length,
 ): void {
   term.write("\r\x1b[K"); // Clear line
   term.write(getPromptString(config));
   term.write(line);
+  // The line was rewritten whole, so the caret sits at its end: walk it back
+  // to where the edit is happening.
+  const back = line.length - cursor;
+  if (back > 0) term.write(`\x1b[${back}D`);
 }
 
 /**
@@ -302,6 +315,11 @@ export function handleKeyboardInput(
     onExecute,
     onPrompt,
   } = config;
+  // Older callers may not track a caret; treat them as editing at the end.
+  const cursor = Math.min(
+    config.cursor ?? currentLine.length,
+    currentLine.length,
+  );
 
   // If in history search mode, handle specially
   if (historySearchState.isActive) {
@@ -323,17 +341,64 @@ export function handleKeyboardInput(
     };
   }
 
-  // Handle Backspace
+  // Handle Backspace -- removes the character before the caret, wherever it is
   if (code === 127) {
-    if (currentLine.length > 0) {
-      const newLine = currentLine.slice(0, -1);
-      term.write("\b \b");
+    if (cursor > 0) {
+      const newLine =
+        currentLine.slice(0, cursor - 1) + currentLine.slice(cursor);
+      if (cursor === currentLine.length) {
+        // At the end of the line, erasing in place is cheaper than a redraw.
+        term.write("\b \b");
+      } else {
+        redrawLine(term, config, newLine, cursor - 1);
+      }
       return {
         currentLine: newLine,
         historyIndex,
+        cursor: cursor - 1,
       };
     }
     return null;
+  }
+
+  // Handle Delete -- removes the character under the caret
+  if (data === "\x1b[3~") {
+    if (cursor < currentLine.length) {
+      const newLine =
+        currentLine.slice(0, cursor) + currentLine.slice(cursor + 1);
+      redrawLine(term, config, newLine, cursor);
+      return {
+        currentLine: newLine,
+        historyIndex,
+        cursor,
+      };
+    }
+    return null;
+  }
+
+  // Handle Left / Right arrow -- move within the line without changing it
+  if (data === "\x1b[D" || data === "\x1bOD") {
+    if (cursor === 0) return null;
+    term.write("\x1b[D");
+    return { currentLine, historyIndex, cursor: cursor - 1 };
+  }
+
+  if (data === "\x1b[C" || data === "\x1bOC") {
+    if (cursor >= currentLine.length) return null;
+    term.write("\x1b[C");
+    return { currentLine, historyIndex, cursor: cursor + 1 };
+  }
+
+  // Handle Home / End
+  if (data === "\x1b[H" || data === "\x1bOH" || data === "\x1b[1~") {
+    if (cursor > 0) term.write(`\x1b[${cursor}D`);
+    return { currentLine, historyIndex, cursor: 0 };
+  }
+
+  if (data === "\x1b[F" || data === "\x1bOF" || data === "\x1b[4~") {
+    const forward = currentLine.length - cursor;
+    if (forward > 0) term.write(`\x1b[${forward}C`);
+    return { currentLine, historyIndex, cursor: currentLine.length };
   }
 
   // Handle Ctrl+C
@@ -361,6 +426,8 @@ export function handleKeyboardInput(
     term.clear();
     onPrompt();
     term.write(currentLine);
+    const back = currentLine.length - cursor;
+    if (back > 0) term.write(`\x1b[${back}D`);
     return null;
   }
 
@@ -371,18 +438,15 @@ export function handleKeyboardInput(
 
   // Handle Ctrl+A (move cursor to beginning of line)
   if (code === 1) {
-    redrawLine(term, config, currentLine);
-    // Move cursor back to start of input (right after prompt)
-    if (currentLine.length > 0) {
-      term.write(`\x1b[${currentLine.length}D`);
-    }
-    return null;
+    if (cursor > 0) term.write(`\x1b[${cursor}D`);
+    return { currentLine, historyIndex, cursor: 0 };
   }
 
   // Handle Ctrl+E (move cursor to end of line)
   if (code === 5) {
-    redrawLine(term, config, currentLine);
-    return null;
+    const forward = currentLine.length - cursor;
+    if (forward > 0) term.write(`\x1b[${forward}C`);
+    return { currentLine, historyIndex, cursor: currentLine.length };
   }
 
   // Handle Ctrl+U (clear line)
@@ -394,15 +458,16 @@ export function handleKeyboardInput(
     };
   }
 
-  // Handle Ctrl+W (delete word)
+  // Handle Ctrl+W (delete the word before the caret)
   if (code === 23) {
-    const words = currentLine.trimEnd().split(/\s+/);
-    words.pop();
-    const newLine = words.length > 0 ? words.join(" ") + " " : "";
-    redrawLine(term, config, newLine);
+    const before = currentLine.slice(0, cursor);
+    const trimmed = before.replace(/\S+\s*$/, "");
+    const newLine = trimmed + currentLine.slice(cursor);
+    redrawLine(term, config, newLine, trimmed.length);
     return {
       currentLine: newLine,
       historyIndex,
+      cursor: trimmed.length,
     };
   }
 
@@ -455,13 +520,21 @@ export function handleKeyboardInput(
     return handleTabCompletion(term, config, currentLine);
   }
 
-  // Regular character input
+  // Regular character input -- inserted at the caret, not appended
   if (code >= 32 && code < 127) {
-    const newLine = currentLine + data;
-    term.write(data);
+    const newLine =
+      currentLine.slice(0, cursor) + data + currentLine.slice(cursor);
+    const newCursor = cursor + data.length;
+    if (cursor === currentLine.length) {
+      // Appending: echo the keystroke instead of rewriting the whole line.
+      term.write(data);
+    } else {
+      redrawLine(term, config, newLine, newCursor);
+    }
     return {
       currentLine: newLine,
       historyIndex,
+      cursor: newCursor,
     };
   }
 
