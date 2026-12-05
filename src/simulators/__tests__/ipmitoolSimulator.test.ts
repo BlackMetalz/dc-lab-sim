@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { IpmitoolSimulator } from "../ipmitoolSimulator";
 import { parse } from "@/utils/commandParser";
-import type { CommandContext } from "@/types/commands";
+import type {
+  CommandContext,
+  CommandResult,
+  CommandStream,
+} from "@/types/commands";
 import { useSimulationStore } from "@/store/simulationStore";
 
 // Mock the store
@@ -347,6 +351,329 @@ describe("IpmitoolSimulator", () => {
       expect(result.exitCode).not.toBe(0);
       expect(result.output).toMatch(/drain/i);
       expect(updateGPU).not.toHaveBeenCalled();
+    });
+  });
+  describe("Serial-over-LAN (sol)", () => {
+    /** The lanplus form is the only one that carries a SOL payload. */
+    const OOB = "ipmitool -I lanplus -H 10.0.0.1 -U admin -P pw";
+
+    beforeEach(async () => {
+      // -I lanplus only parses as a flag once the JSON definitions are loaded.
+      await simulator["initializeDefinitionRegistry"]();
+    });
+
+    const run = (cmd: string, stream?: CommandStream) =>
+      simulator.execute(parse(cmd), stream ? { ...context, stream } : context);
+
+    const recorder = () => {
+      const written: string[] = [];
+      let aborted = false;
+      const stream: CommandStream = {
+        write: (text: string) => written.push(text),
+        get aborted() {
+          return aborted;
+        },
+        sleep: () => Promise.resolve(),
+      };
+      return { written, stream, abort: () => (aborted = true) };
+    };
+
+    /** Replace the mocked cluster with a single node carrying these fields. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mockNode = (overrides: Record<string, any>) => {
+      vi.mocked(useSimulationStore.getState).mockReturnValue({
+        cluster: {
+          nodes: [
+            {
+              id: "dgx-00",
+              hostname: "dgx-00",
+              osVersion: "Ubuntu 22.04.3 LTS",
+              kernelVersion: "5.15.0-91-generic",
+              healthStatus: "OK",
+              slurmState: "idle",
+              gpus: [],
+              hcas: [],
+              bmc: {
+                ipAddress: "10.0.0.1",
+                macAddress: "aa:bb:cc:dd:ee:ff",
+                firmwareVersion: "1.2.3",
+                manufacturer: "NVIDIA",
+                powerState: "On",
+                sensors: [],
+              },
+              ...overrides,
+            },
+          ],
+        },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
+    };
+
+    describe("sol info", () => {
+      it("reports the SOL payload configuration", () => {
+        const result = run("ipmitool sol info");
+
+        expect(result).not.toBeInstanceOf(Promise);
+        const output = (result as CommandResult).output;
+        expect((result as CommandResult).exitCode).toBe(0);
+        // Labels are padded to 32 columns, the way ipmitool prints them.
+        expect(output).toContain(
+          "Set in progress                 : set-complete",
+        );
+        expect(output).toContain("Enabled                         : true");
+        expect(output).toContain("Character Accumulate Level (ms) : 20");
+        expect(output).toContain("Retry Interval (ms)             : 100");
+        expect(output).toContain("Payload Channel                 : 1 (0x01)");
+        expect(output).toContain("Payload Port                    : 623");
+      });
+
+      it("rejects a channel outside the IPMI ranges", () => {
+        const result = run("ipmitool sol info 99") as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("Given Channel number '99'");
+        expect(result.output).toContain("<0x0..0xB>, <0xE..0xF>");
+      });
+    });
+
+    describe("sol activate", () => {
+      it("refuses to run over anything but the lanplus interface", async () => {
+        const result = await run("ipmitool sol activate");
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          "This command is only available over the lanplus interface",
+        );
+      });
+
+      it("attaches to the console of a healthy node", async () => {
+        mockNode({});
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toContain(
+          "[SOL Session operational.  Use ~? for help]",
+        );
+        expect(result.output).toContain("Ubuntu 22.04.3 LTS dgx-00 ttyS1");
+        expect(result.output).toContain("dgx-00 login:");
+      });
+
+      it("shows the crash on the console when a GPU took the node down", async () => {
+        mockNode({
+          healthStatus: "Critical",
+          gpus: [
+            {
+              id: 0,
+              uuid: "GPU-12345678-1234-1234-1234-123456789012",
+              pciAddress: "0000:17:00.0",
+              xidErrors: [
+                {
+                  code: 79,
+                  timestamp: new Date(),
+                  description: "GPU has fallen off the bus",
+                  severity: "Critical",
+                },
+              ],
+            },
+          ],
+        });
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.output).toContain(
+          "NVRM: Xid (PCI:0000:17:00): 79, pid=0, GPU has fallen off the bus",
+        );
+        expect(result.output).toContain("5.15.0-91-generic");
+      });
+
+      it("shows a wedged node's hung-task output", async () => {
+        mockNode({ healthStatus: "Critical" });
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.output).toContain("soft lockup");
+      });
+
+      it("shows nothing but the banner when the host is powered off", async () => {
+        mockNode({
+          bmc: { powerState: "Off", ipAddress: "10.0.0.1", sensors: [] },
+        });
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toBe(
+          "[SOL Session operational.  Use ~? for help]",
+        );
+      });
+
+      it("refuses a second session while the payload is held", async () => {
+        mockNode({});
+        await run(`${OOB} sol activate`);
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          "Info: SOL payload already active on another session",
+        );
+        expect(result.output).toContain("sol deactivate");
+      });
+
+      it("refuses when the SOL payload has been disabled", async () => {
+        mockNode({});
+        run("ipmitool sol set enabled false");
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toBe("Info: SOL payload disabled");
+      });
+
+      it("streams the console and warns that the payload is still held", async () => {
+        mockNode({});
+        const { written, stream, abort } = recorder();
+
+        const result = await run(`${OOB} sol activate`, stream);
+        abort();
+
+        expect(result.exitCode).toBe(0);
+        const text = written.join("");
+        expect(text).toContain("[SOL Session operational.  Use ~? for help]");
+        expect(text).toContain("dgx-00 login:");
+        expect(text).toContain("sol deactivate");
+      });
+    });
+
+    describe("sol deactivate", () => {
+      it("releases a held payload silently", async () => {
+        mockNode({});
+        await run(`${OOB} sol activate`);
+
+        const result = run(`${OOB} sol deactivate`) as CommandResult;
+
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toBe("");
+      });
+
+      it("reports when there is nothing to release", () => {
+        const result = run(`${OOB} sol deactivate`) as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toBe("Info: SOL payload already de-activated");
+      });
+
+      it("lets a new session attach once the payload is released", async () => {
+        mockNode({});
+        await run(`${OOB} sol activate`);
+        run(`${OOB} sol deactivate`);
+
+        const result = await run(`${OOB} sol activate`);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toContain("[SOL Session operational.");
+      });
+    });
+
+    describe("sol set", () => {
+      it("applies a parameter silently and reports it in sol info", () => {
+        const set = run("ipmitool sol set retry-count 3") as CommandResult;
+
+        expect(set.exitCode).toBe(0);
+        expect(set.output).toBe("");
+        expect((run("ipmitool sol info") as CommandResult).output).toContain(
+          "Retry Count                     : 3",
+        );
+      });
+
+      it("converts the privilege level to the form sol info reports", () => {
+        run("ipmitool sol set privilege-level admin");
+
+        expect((run("ipmitool sol info") as CommandResult).output).toContain(
+          "Privilege Level                 : ADMINISTRATOR",
+        );
+      });
+
+      it("rejects an unknown parameter", () => {
+        const result = run("ipmitool sol set bogus 1") as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("Error: invalid SOL parameter bogus");
+      });
+
+      it("rejects a numeric value outside the BMC's range", () => {
+        const result = run("ipmitool sol set retry-count 9") as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          "Invalid value 9 for parameter retry-count",
+        );
+        expect(result.output).toContain("Valid values are 0-7");
+      });
+
+      it("rejects an unsupported bit rate", () => {
+        const result = run(
+          "ipmitool sol set volatile-bit-rate 12",
+        ) as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          'Invalid value "12" for parameter "volatile-bit-rate"',
+        );
+      });
+
+      it("shows the set usage when arguments are missing", () => {
+        const result = run("ipmitool sol set enabled") as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("SOL set parameters and values:");
+        expect(result.output).toContain("character-accumulate-level");
+      });
+    });
+
+    describe("sol payload", () => {
+      it("reports payload access for the default user and channel", () => {
+        const result = run("ipmitool sol payload status") as CommandResult;
+
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toBe("User 1 on channel 14 is enabled");
+      });
+
+      it("disables payload access for a user on a channel", () => {
+        run("ipmitool sol payload disable 1 2");
+
+        expect(
+          (run("ipmitool sol payload status 1 2") as CommandResult).output,
+        ).toBe("User 2 on channel 1 is disabled");
+      });
+
+      it("rejects a user ID outside the valid range", () => {
+        const result = run("ipmitool sol payload status 1 99") as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("User ID is limited to range <1..63>.");
+      });
+    });
+
+    describe("sol usage", () => {
+      it("lists the SOL commands when none is given", () => {
+        const result = run("ipmitool sol") as CommandResult;
+
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toContain(
+          "SOL Commands: info [<channel number>]",
+        );
+        expect(result.output).toContain("activate");
+        expect(result.output).toContain("deactivate");
+      });
+
+      it("fails with the usage on an unknown SOL command", () => {
+        const result = run("ipmitool sol bogus") as CommandResult;
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("SOL Commands:");
+      });
     });
   });
 });

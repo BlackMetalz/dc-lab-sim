@@ -1,11 +1,64 @@
 import type { CommandResult, CommandContext } from "@/types/commands";
 import type { ParsedCommand } from "@/utils/commandParser";
-import type { BMCSensor } from "@/types/hardware";
+import type { BMCSensor, DGXNode, GPU, XIDError } from "@/types/hardware";
 import {
   BaseSimulator,
   type SimulatorMetadata,
 } from "@/simulators/BaseSimulator";
 import { applyRemediation } from "@/utils/remediationEngine";
+
+/** ipmitool's own `print_sol_usage()`, reproduced as the tool prints it. */
+const SOL_USAGE =
+  "SOL Commands: info [<channel number>]\n" +
+  "              set <parameter> <value> [channel]\n" +
+  "              payload <enable|disable|status> [channel] [userid]\n" +
+  "              activate [<usesolkeepalive|nokeepalive>] [instance=<number>]\n" +
+  "              deactivate [instance=<number>]\n" +
+  "              looptest [<loop times> [<loop interval(in ms)> [<instance>]]]";
+
+/**
+ * ipmitool's own `print_sol_set_usage()`. Shown when `sol set` is given the
+ * wrong number of arguments, in place of the general SOL usage.
+ */
+const SOL_SET_USAGE =
+  "\nSOL set parameters and values: \n\n" +
+  "  set-in-progress             set-complete | set-in-progress | commit-write\n" +
+  "  enabled                     true | false\n" +
+  "  force-encryption            true | false\n" +
+  "  force-authentication        true | false\n" +
+  "  privilege-level             user | operator | admin | oem\n" +
+  "  character-accumulate-level  <in 5 ms increments>\n" +
+  "  character-send-threshold    N\n" +
+  "  retry-count                 N\n" +
+  "  retry-interval              <in 10 ms increments>\n" +
+  "  non-volatile-bit-rate       serial | 9.6 | 19.2 | 38.4 | 57.6 | 115.2\n" +
+  "  volatile-bit-rate           serial | 9.6 | 19.2 | 38.4 | 57.6 | 115.2\n";
+
+/** The bit rates the SOL payload accepts, in kbps plus the serial passthrough. */
+const SOL_BIT_RATES = ["serial", "9.6", "19.2", "38.4", "57.6", "115.2"];
+
+/** `sol set privilege-level` takes lowercase; `sol info` reports uppercase. */
+const SOL_PRIVILEGE_LEVELS: Record<string, string> = {
+  user: "USER",
+  operator: "OPERATOR",
+  admin: "ADMINISTRATOR",
+  oem: "OEM",
+};
+
+/** The numeric SOL parameters and the ranges the BMC accepts them in. */
+const SOL_NUMERIC_PARAMS: Record<string, { min: number; max: number }> = {
+  "character-accumulate-level": { min: 1, max: 255 },
+  "character-send-threshold": { min: 0, max: 255 },
+  "retry-count": { min: 0, max: 7 },
+  "retry-interval": { min: 0, max: 255 },
+};
+
+/**
+ * How long an attached SOL session waits for the operator before it gives up,
+ * in 500 ms ticks. A real session stays up until `~.`; the terminal here ends
+ * it on Ctrl+C, and this bound keeps it from running forever if nothing comes.
+ */
+const SOL_IDLE_TICKS = 120;
 
 export class IpmitoolSimulator extends BaseSimulator {
   /**
@@ -18,6 +71,38 @@ export class IpmitoolSimulator extends BaseSimulator {
     correctionTime: 6000, // ms
     samplingPeriod: 1, // seconds
   };
+
+  /**
+   * SOL payload configuration, as `ipmitool sol info` reports it.
+   *
+   * Held the way the BMC holds it: the character accumulate level is in 5 ms
+   * increments and the retry interval in 10 ms increments, so `sol info`
+   * multiplies both out for its "(ms)" columns.
+   */
+  private solConfig = {
+    setInProgress: "set-complete",
+    enabled: true,
+    forceEncryption: false,
+    forceAuthentication: false,
+    privilegeLevel: "USER",
+    characterAccumulateLevel: 4, // 20 ms
+    characterSendThreshold: 100,
+    retryCount: 7,
+    retryInterval: 10, // 100 ms
+    volatileBitRate: "115.2",
+    nonVolatileBitRate: "115.2",
+  };
+
+  /**
+   * Nodes whose SOL payload is activated. The BMC serves one SOL session per
+   * node, so a second `sol activate` is refused until the payload is released
+   * with `sol deactivate` -- the usual reason a console will not come back
+   * after a session was dropped rather than closed with `~.`.
+   */
+  private solSessions = new Set<string>();
+
+  /** SOL payload access per "<channel>:<userid>", as `sol payload` sets it. */
+  private solPayloadAccess = new Map<string, boolean>();
 
   constructor() {
     super();
@@ -143,6 +228,18 @@ export class IpmitoolSimulator extends BaseSimulator {
       examples: ["ipmitool user list 1", "ipmitool user set name 2 admin"],
     });
 
+    this.registerCommand("sol", this.handleSol.bind(this), {
+      name: "sol",
+      description: "Serial-over-LAN console access through the BMC",
+      usage: "ipmitool sol [info|set|payload|activate|deactivate|looptest]",
+      flags: [],
+      examples: [
+        "ipmitool -I lanplus -H <bmc-ip> -U <user> -P <pw> sol activate",
+        "ipmitool -I lanplus -H <bmc-ip> -U <user> -P <pw> sol deactivate",
+        "ipmitool sol info 1",
+      ],
+    });
+
     this.registerCommand("sdr", this.handleSdr.bind(this), {
       name: "sdr",
       description: "Print Sensor Data Repository entries and readings",
@@ -215,7 +312,10 @@ export class IpmitoolSimulator extends BaseSimulator {
     return this.createSuccess(`ipmitool version 1.8.18`);
   }
 
-  execute(parsed: ParsedCommand, context: CommandContext): CommandResult {
+  execute(
+    parsed: ParsedCommand,
+    context: CommandContext,
+  ): CommandResult | Promise<CommandResult> {
     parsed = this.parseWithSchema(parsed.raw);
     // Handle root-level flags (--version, --help, -V, -h) first
     if (this.hasAnyFlag(parsed, ["version", "V"])) {
@@ -264,11 +364,12 @@ export class IpmitoolSimulator extends BaseSimulator {
           `       user          Configure Management Controller users\n` +
           `       sdr           Print Sensor Data Repository entries and readings\n` +
           `       sel           Print System Event Log (SEL)\n` +
-          `       fru           Print built-in FRU and scan SDR for FRU locators\n`,
+          `       fru           Print built-in FRU and scan SDR for FRU locators\n` +
+          `       sol           Serial-over-LAN console access through the BMC\n`,
       );
     }
 
-    return this.safeExecuteHandler(handler, parsed, context) as CommandResult;
+    return this.safeExecuteHandler(handler, parsed, context);
   }
 
   private getNode(context: CommandContext) {
@@ -1193,5 +1294,421 @@ export class IpmitoolSimulator extends BaseSimulator {
     return this.createError(
       `Invalid power command: ${subArg}\npower commands: status, on, off, cycle, reset`,
     );
+  }
+
+  // ============================================
+  // Serial-over-LAN (SOL)
+  // ============================================
+
+  /**
+   * Handle sol command -- the serial console the BMC serves over the network.
+   *
+   * SOL is the out-of-band path to a node's console: the BMC drives it, not
+   * the OS, so it still answers when the host has stopped responding on the
+   * network. ipmitool only carries the SOL payload over the lanplus (RMCP+)
+   * interface, which is why the working form always starts with -I lanplus.
+   */
+  private handleSol(
+    parsed: ParsedCommand,
+    context: CommandContext,
+  ): CommandResult | Promise<CommandResult> {
+    const node = this.getNode(context);
+    if (!node) {
+      return this.createError("Error: Unable to determine current node");
+    }
+
+    const args = this.solArgs(parsed);
+
+    switch (args[0]) {
+      case "info":
+        return this.handleSolInfo(args);
+      case "set":
+        return this.handleSolSet(args);
+      case "payload":
+        return this.handleSolPayload(args);
+      case "activate":
+        return this.handleSolActivate(parsed, context, node);
+      case "deactivate":
+        return this.handleSolDeactivate(node);
+      case "looptest":
+        return this.handleSolLooptest(parsed, context, node);
+      case undefined:
+      case "help":
+        return this.createSuccess(SOL_USAGE);
+      default:
+        return this.createError(SOL_USAGE);
+    }
+  }
+
+  /**
+   * The argument vector after "sol", in the order it was typed.
+   *
+   * The parser routes a bare number to positionalArgs and everything else to
+   * subcommands, and subcommands are always the leading run of tokens, so
+   * concatenating the two restores the original order.
+   */
+  private solArgs(parsed: ParsedCommand): string[] {
+    return [...parsed.subcommands.slice(1), ...parsed.positionalArgs];
+  }
+
+  /**
+   * ipmitool reports several fatal SOL conditions as "Info:" notices rather
+   * than errors. They still fail, so the exit code is 1, but the text is left
+   * uncoloured to match what the real tool prints.
+   */
+  private solNotice(message: string): CommandResult {
+    return { output: message, exitCode: 1 };
+  }
+
+  /** Reject a channel outside the IPMI channel ranges, as helper.c does. */
+  private validateSolChannel(
+    channel: string | undefined,
+  ): CommandResult | null {
+    if (channel === undefined) return null;
+    const value = Number(channel);
+    const valid =
+      Number.isInteger(value) &&
+      ((value >= 0x0 && value <= 0xb) || (value >= 0xe && value <= 0xf));
+    if (valid) return null;
+    return this.createError(
+      `Given Channel number '${channel}' is either invalid or out of range.\n` +
+        `Channel number must be from ranges: <0x0..0xB>, <0xE..0xF>`,
+    );
+  }
+
+  /**
+   * Handle `sol info [channel]` -- the SOL payload configuration the BMC holds.
+   */
+  private handleSolInfo(args: string[]): CommandResult {
+    const channelError = this.validateSolChannel(args[1]);
+    if (channelError) return channelError;
+
+    const cfg = this.solConfig;
+    const row = (label: string, value: string) =>
+      `${label.padEnd(32)}: ${value}\n`;
+
+    // The BMC on these nodes serves SOL on LAN channel 1, whichever channel
+    // the configuration was read through.
+    return this.createSuccess(
+      row("Set in progress", cfg.setInProgress) +
+        row("Enabled", String(cfg.enabled)) +
+        row("Force Encryption", String(cfg.forceEncryption)) +
+        row("Force Authentication", String(cfg.forceAuthentication)) +
+        row("Privilege Level", cfg.privilegeLevel) +
+        row(
+          "Character Accumulate Level (ms)",
+          String(cfg.characterAccumulateLevel * 5),
+        ) +
+        row("Character Send Threshold", String(cfg.characterSendThreshold)) +
+        row("Retry Count", String(cfg.retryCount)) +
+        row("Retry Interval (ms)", String(cfg.retryInterval * 10)) +
+        row("Volatile Bit Rate (kbps)", cfg.volatileBitRate) +
+        row("Non-Volatile Bit Rate (kbps)", cfg.nonVolatileBitRate) +
+        row("Payload Channel", "1 (0x01)") +
+        row("Payload Port", "623"),
+    );
+  }
+
+  /**
+   * Handle `sol set <parameter> <value> [channel]`.
+   *
+   * A successful set prints nothing, the way the real tool does: `sol info`
+   * is how you confirm it landed.
+   */
+  private handleSolSet(args: string[]): CommandResult {
+    const [, param, value, ...rest] = args;
+    if (!param || value === undefined || rest.length > 2) {
+      return this.createError(SOL_SET_USAGE);
+    }
+
+    const channel = rest.find((arg) => arg !== "noguard");
+    const channelError = this.validateSolChannel(channel);
+    if (channelError) return channelError;
+
+    const invalid = (valid: string) =>
+      this.createError(
+        `Invalid value ${value} for parameter ${param}\n${valid}`,
+      );
+
+    switch (param) {
+      case "set-in-progress":
+        if (
+          !["set-complete", "set-in-progress", "commit-write"].includes(value)
+        ) {
+          return invalid(
+            "Valid values are set-complete, set-in-progress and commit-write",
+          );
+        }
+        this.solConfig.setInProgress = value;
+        return this.createSuccess("");
+
+      case "enabled":
+      case "force-encryption":
+      case "force-authentication": {
+        if (value !== "true" && value !== "false") {
+          return invalid("Valid values are true and false");
+        }
+        const on = value === "true";
+        if (param === "enabled") this.solConfig.enabled = on;
+        else if (param === "force-encryption")
+          this.solConfig.forceEncryption = on;
+        else this.solConfig.forceAuthentication = on;
+        return this.createSuccess("");
+      }
+
+      case "privilege-level": {
+        const level = SOL_PRIVILEGE_LEVELS[value];
+        if (!level) {
+          return invalid("Valid values are user, operator, admin, and oem");
+        }
+        this.solConfig.privilegeLevel = level;
+        return this.createSuccess("");
+      }
+
+      case "volatile-bit-rate":
+      case "non-volatile-bit-rate":
+        if (!SOL_BIT_RATES.includes(value)) {
+          // The missing comma after 9.6 is ipmitool's own, kept so the text
+          // matches what an operator sees on a real BMC.
+          return this.createError(
+            `Invalid value "${value}" for parameter "${param}"\n` +
+              `Valid values are serial, 9.6 19.2, 38.4, 57.6 and 115.2`,
+          );
+        }
+        if (param === "volatile-bit-rate")
+          this.solConfig.volatileBitRate = value;
+        else this.solConfig.nonVolatileBitRate = value;
+        return this.createSuccess("");
+
+      case "character-accumulate-level":
+      case "character-send-threshold":
+      case "retry-count":
+      case "retry-interval": {
+        const { min, max } = SOL_NUMERIC_PARAMS[param];
+        const parsedValue = Number(value);
+        if (!/^\d+$/.test(value) || parsedValue < min || parsedValue > max) {
+          return invalid(`Valid values are ${min}-${max}`);
+        }
+        if (param === "character-accumulate-level")
+          this.solConfig.characterAccumulateLevel = parsedValue;
+        else if (param === "character-send-threshold")
+          this.solConfig.characterSendThreshold = parsedValue;
+        else if (param === "retry-count")
+          this.solConfig.retryCount = parsedValue;
+        else this.solConfig.retryInterval = parsedValue;
+        return this.createSuccess("");
+      }
+
+      default:
+        return this.createError(`Error: invalid SOL parameter ${param}`);
+    }
+  }
+
+  /**
+   * Handle `sol payload <enable|disable|status> [channel] [userid]` -- whether
+   * a given user may open a SOL session at all, which is set per channel.
+   */
+  private handleSolPayload(args: string[]): CommandResult {
+    const [, action, channelArg, useridArg] = args;
+    if (!action || !["enable", "disable", "status"].includes(action)) {
+      return this.createError(SOL_USAGE);
+    }
+
+    const channelError = this.validateSolChannel(channelArg);
+    if (channelError) return channelError;
+
+    if (useridArg !== undefined) {
+      const userid = Number(useridArg);
+      if (!/^\d+$/.test(useridArg) || userid < 1 || userid > 63) {
+        return this.createError(
+          `Given User ID '${useridArg}' is either invalid or out of range.\n` +
+            `User ID is limited to range <1..63>.`,
+        );
+      }
+    }
+
+    // ipmitool defaults to the present channel (0x0e) and user 1, and reports
+    // the raw default rather than the channel it resolves to.
+    const channel = channelArg ?? "14";
+    const userid = useridArg ?? "1";
+    const key = `${channel}:${userid}`;
+
+    if (action === "status") {
+      const enabled = this.solPayloadAccess.get(key) ?? true;
+      return this.createSuccess(
+        `User ${userid} on channel ${channel} is ${enabled ? "enabled" : "disabled"}`,
+      );
+    }
+
+    this.solPayloadAccess.set(key, action === "enable");
+    return this.createSuccess("");
+  }
+
+  /**
+   * Handle `sol deactivate` -- release a payload the BMC still holds.
+   *
+   * A session that was dropped rather than closed with `~.` leaves the
+   * payload active, and this is what frees it. Success prints nothing.
+   */
+  private handleSolDeactivate(node: DGXNode): CommandResult {
+    if (!this.solSessions.delete(node.id)) {
+      return this.solNotice("Info: SOL payload already de-activated");
+    }
+    return this.createSuccess("");
+  }
+
+  /**
+   * Handle `sol activate` -- attach to the node's serial console.
+   */
+  private async handleSolActivate(
+    parsed: ParsedCommand,
+    context: CommandContext,
+    node: DGXNode,
+  ): Promise<CommandResult> {
+    const refusal = this.checkSolPayload(parsed, node);
+    if (refusal) return refusal;
+
+    this.solSessions.add(node.id);
+
+    const banner = "[SOL Session operational.  Use ~? for help]";
+    const consoleLines = this.solConsoleLines(node);
+    const stream = context.stream;
+
+    if (!stream) {
+      return this.createSuccess([banner, ...consoleLines].join("\n"));
+    }
+
+    stream.write(`${banner}\r\n`);
+    for (const line of consoleLines) {
+      if (stream.aborted) break;
+      await stream.sleep(350);
+      if (stream.aborted) break;
+      stream.write(`${line}\r\n`);
+    }
+
+    // An attached session sits on the console until the operator leaves it.
+    for (let tick = 0; tick < SOL_IDLE_TICKS && !stream.aborted; tick++) {
+      await stream.sleep(500);
+    }
+
+    stream.write(
+      "\r\n\x1b[33m[SOL session dropped without '~.', so the BMC still holds the payload.\r\n" +
+        " Release it before reconnecting: ipmitool -I lanplus -H <bmc-ip> -U <user> -P <pw> sol deactivate]\x1b[0m\r\n",
+    );
+    return this.createSuccess("");
+  }
+
+  /**
+   * Handle `sol looptest` -- repeatedly open and close the payload to check
+   * the console path holds up.
+   */
+  private async handleSolLooptest(
+    parsed: ParsedCommand,
+    context: CommandContext,
+    node: DGXNode,
+  ): Promise<CommandResult> {
+    const refusal = this.checkSolPayload(parsed, node);
+    if (refusal) return refusal;
+
+    const args = this.solArgs(parsed);
+    // ipmitool takes the loop count first; ten passes is enough to show the
+    // console path is stable without holding the terminal for long.
+    const count = /^\d+$/.test(args[1] ?? "") ? Number(args[1]) : 10;
+    const interval = /^\d+$/.test(args[2] ?? "") ? Number(args[2]) : 100;
+
+    const stream = context.stream;
+    const lines: string[] = [];
+    for (let remaining = count; remaining > 0; remaining--) {
+      if (stream?.aborted) break;
+      if (stream) {
+        await stream.sleep(interval);
+        if (stream.aborted) break;
+        stream.write(`remain loop test counter: ${remaining}\r\n`);
+      } else {
+        lines.push(`remain loop test counter: ${remaining}`);
+      }
+    }
+    return this.createSuccess(lines.join("\n"));
+  }
+
+  /**
+   * The conditions the BMC refuses a SOL payload under, shared by activate
+   * and looptest since both open the payload.
+   */
+  private checkSolPayload(
+    parsed: ParsedCommand,
+    node: DGXNode,
+  ): CommandResult | null {
+    // SOL rides on RMCP+, so ipmitool will not carry it over any other
+    // interface -- including the local 'open' one it defaults to.
+    if (this.getFlagString(parsed, ["I"], "open") !== "lanplus") {
+      return this.createError(
+        "Error: This command is only available over the lanplus interface",
+      );
+    }
+
+    if (!this.solConfig.enabled) {
+      return this.solNotice("Info: SOL payload disabled");
+    }
+
+    if (this.solSessions.has(node.id)) {
+      return this.solNotice(
+        "Info: SOL payload already active on another session\n" +
+          `      Release it first: ipmitool -I lanplus -H ${node.bmc.ipAddress} -U <user> -P <pw> sol deactivate`,
+      );
+    }
+
+    return null;
+  }
+
+  /**
+   * What the host is writing to its serial console, which is all SOL shows.
+   *
+   * This is the payoff of reaching for SOL: a node that has stopped answering
+   * over the network is still printing to the console, and the BMC can read
+   * it back.
+   */
+  private solConsoleLines(node: DGXNode): string[] {
+    // A powered-off host drives nothing onto the serial line, so a console
+    // that stays blank is itself the answer: check the chassis power first.
+    if (node.bmc.powerState !== "On") return [];
+
+    for (const gpu of node.gpus) {
+      const xid = gpu.xidErrors?.find((error) => error.severity === "Critical");
+      if (xid) return this.solCrashConsole(node, gpu, xid);
+    }
+
+    if (node.healthStatus === "Critical") return this.solHungConsole(node);
+
+    return [
+      `${node.osVersion} ${node.hostname} ttyS1`,
+      "",
+      `${node.hostname} login: `,
+    ];
+  }
+
+  /** The console of a node whose GPU took it down. */
+  private solCrashConsole(node: DGXNode, gpu: GPU, xid: XIDError): string[] {
+    // NVRM reports the device, not the function, in its Xid lines.
+    const pci = gpu.pciAddress.replace(/\.\d+$/, "");
+    return [
+      `[ 3821.447192] NVRM: GPU at PCI:${pci}: ${gpu.uuid}`,
+      `[ 3821.447205] NVRM: Xid (PCI:${pci}): ${xid.code}, pid=0, ${xid.description}`,
+      `[ 3821.447218] NVRM: A GPU crash dump has been created.`,
+      `[ 3947.112004] INFO: task nvidia-smi:48213 blocked for more than 120 seconds.`,
+      `[ 3947.112018]       Tainted: P           OE     ${node.kernelVersion} #101-Ubuntu`,
+      `[ 3947.112025] "echo 0 > /proc/sys/kernel/hung_task_timeout_secs" disables this message.`,
+    ];
+  }
+
+  /** The console of a node that is up but wedged. */
+  private solHungConsole(node: DGXNode): string[] {
+    return [
+      `[ 4120.882431] INFO: task kworker/0:1:184 blocked for more than 120 seconds.`,
+      `[ 4120.882447]       Tainted: P           OE     ${node.kernelVersion} #101-Ubuntu`,
+      `[ 4120.882453] "echo 0 > /proc/sys/kernel/hung_task_timeout_secs" disables this message.`,
+      `[ 4240.883102] rcu: INFO: rcu_preempt detected stalls on CPUs/tasks:`,
+      `[ 4240.883118] watchdog: BUG: soft lockup - CPU#0 stuck for 22s! [kworker/0:1:184]`,
+    ];
   }
 }
