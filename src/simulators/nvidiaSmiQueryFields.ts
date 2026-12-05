@@ -97,6 +97,23 @@ const throttleReasonField = (
   value: ({ gpu }) => value(gpu),
 });
 
+/**
+ * Board part numbers per GPU board, in NVIDIA's 692-xxxxx-xxxx-xxx form.
+ *
+ * This is the number stamped on the board itself, which is what ties a GPU
+ * seen in software back to the part that was physically installed -- the
+ * reason an acceptance record pairs it with the serial number.
+ */
+const BOARD_PART_NUMBERS: Record<GPU["type"], string> = {
+  "A100-80GB": "692-2G506-0200-003",
+  "H100-SXM": "692-2G520-0200-005",
+  "H200-SXM": "692-2G520-0210-002",
+  B200: "692-2G610-0200-001",
+  GB200: "692-2G640-0200-001",
+  R200: "692-2G710-0200-001",
+  Blackwell: "692-2G610-0200-001",
+};
+
 export const GPU_QUERY_FIELDS: QueryFieldSpec<GpuQueryRow>[] = [
   // Identification
   {
@@ -146,6 +163,19 @@ export const GPU_QUERY_FIELDS: QueryFieldSpec<GpuQueryRow>[] = [
     aliases: ["gpu_uuid"],
     description: "Immutable globally unique identifier of the GPU",
     value: ({ gpu }) => gpu.uuid,
+  },
+  {
+    name: "board_part_number",
+    description: "Board part number of the physical GPU board",
+    value: ({ gpu }) => BOARD_PART_NUMBERS[gpu.type] ?? "N/A",
+  },
+  {
+    name: "board_id",
+    description: "Board id reported by the driver, derived from the PCI bus",
+    value: ({ gpu }) => {
+      const bus = gpu.pciAddress.split(":")[1] ?? "00";
+      return `0x${bus}00`;
+    },
   },
   {
     name: "pci.bus_id",

@@ -195,6 +195,27 @@ describe("nvidia-smi CSV query options", () => {
       expect(result.output.trim()).toBe("2");
     });
 
+    it("prints the hardware installation record fields", () => {
+      const result = run(
+        "nvidia-smi --query-gpu=serial,board_part_number,pci.bus_id --format=csv",
+      );
+
+      expect(result.exitCode).toBe(0);
+      const [header, firstRow] = result.output.trim().split("\n");
+      expect(header).toBe("serial, board_part_number, pci.bus_id");
+      // One row per GPU, each carrying the board it was installed as.
+      expect(firstRow).toMatch(/^[^,]+, 692-[\dA-Z]+-\d+-\d+, 0000:/);
+    });
+
+    it("reports a board id derived from the PCI bus", () => {
+      const result = run(
+        "nvidia-smi --query-gpu=board_id --format=csv,noheader -i 0",
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output.trim()).toMatch(/^0x[0-9a-f]{2}00$/);
+    });
+
     it("rejects an unknown field by name", () => {
       const result = run("nvidia-smi --query-gpu=bogus_field --format=csv");
 
