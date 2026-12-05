@@ -691,9 +691,16 @@ export class MellanoxSimulator extends BaseSimulator {
   }
 
   /**
-   * -m / --show_module: the transceiver plugged into the port. The temperature
-   * matches what mlxcables reports for the same cable, so the two tools do not
-   * disagree about one module.
+   * -m / --show_module: the transceiver plugged into the port.
+   *
+   * mlxlink lays every block out as a label padded to a fixed column, then
+   * ": ", then the value, with per-lane readings joined by commas and the
+   * monitored ones carrying their alarm range as "value [low..high]". The
+   * temperature matches what mlxcables reports for the same cable, so the two
+   * tools do not disagree about one module.
+   *
+   * The speeds the cable supports are not part of this block in the real
+   * tool: they live in Supported Info, which mlxlink prints alongside it.
    */
   private formatMLXLinkModule(port: InfiniBandPort): string {
     // Serial numbers are per module, so derive a stable one from the port GUID
@@ -702,18 +709,63 @@ export class MellanoxSimulator extends BaseSimulator {
       .replace(/[^0-9a-f]/gi, "")
       .slice(-5)
       .toUpperCase();
-    const partNumber =
-      port.rate >= 400 ? "MCP1650-H001E30" : "MCP1600-C003E30N";
+    const standard = getIBStandardName(port.rate);
+    // The form factor follows the rate, and the part number names the cable
+    // that carries it: OSFP from NDR, QSFP56 for HDR, QSFP28 for EDR.
+    const [identifier, partNumber, distance] =
+      port.rate >= 400
+        ? ["OSFP", "MCP4Y10-N001", "1"]
+        : port.rate >= 200
+          ? ["QSFP56", "MCP1650-H001E30", "1"]
+          : ["QSFP28", "MCP1600-C003E30N", "3"];
 
-    let output = "\nModule Info\n";
-    output += "-----------\n";
-    output += `Vendor name                     : Mellanox\n`;
-    output += `Vendor OUI                      : 0x0002c9\n`;
-    output += `Vendor PN                       : ${partNumber}\n`;
-    output += `Vendor SN                       : MT${serialSuffix}FT05432\n`;
-    output += `Temperature                     : 32 C\n`;
-    output += `Module type                     : ${port.rate >= 400 ? "OSFP" : "QSFP28"}\n`;
+    const rows: [string, string][] = [
+      ["Identifier", identifier],
+      ["Compliance", `IB ${standard}`],
+      // These are passive copper cables, so there is no laser and none of
+      // the optical readings an active module would report.
+      ["Cable Technology", "Copper cable unequalized"],
+      ["Cable Type", "Passive copper cable"],
+      ["OUI", "Mellanox"],
+      ["Vendor Name", "Mellanox"],
+      ["Vendor Part Number", partNumber],
+      ["Vendor Serial Number", `MT${serialSuffix}FT05432`],
+      ["Rev", "A2"],
+      ["Wavelength [nm]", "N/A"],
+      ["Transfer Distance [m]", distance],
+      ["Attenuation (5g,7g,12g) [dB]", port.rate >= 200 ? "6,8,11" : "9,11,15"],
+      ["FW Version", "N/A"],
+      ["Digital Diagnostic Monitoring", "Yes"],
+      ["Power Class", "1.5 W max"],
+      ["CDR RX", "N/A"],
+      ["CDR TX", "N/A"],
+      ["LOS Alarm", "N/A"],
+      ["Temperature [C]", "32 [-10..80]"],
+      ["Voltage [mV]", "3300 [3100..3500]"],
+      ["Bias Current [mA]", "N/A"],
+      ["Rx Power Current [dBm]", "N/A"],
+      ["Tx Power Current [dBm]", "N/A"],
+    ];
+
+    return this.formatMLXLinkBlock("Module Info", rows);
+  }
+
+  /**
+   * One mlxlink output block: a title, a rule of dashes as long as the title,
+   * then label/value rows aligned on a fixed column.
+   */
+  private formatMLXLinkBlock(title: string, rows: [string, string][]): string {
+    let output = `\n${title}\n`;
+    output += `${"-".repeat(title.length)}\n`;
+    for (const [label, value] of rows) {
+      output += `${label.padEnd(32)}: ${value}\n`;
+    }
     return output;
+  }
+
+  /** Per-lane readings, right-aligned and comma-joined the way mlxlink prints them. */
+  private formatMLXLinkLanes(values: (number | string)[]): string {
+    return values.map((value) => String(value).padStart(6)).join(",");
   }
 
   /**
@@ -840,34 +892,80 @@ export class MellanoxSimulator extends BaseSimulator {
     );
   }
 
+  /**
+   * -e / --show_eye: the eye opening the SerDes measured on each lane.
+   *
+   * The shape of this block follows the silicon, not the link: ConnectX-6 and
+   * older report a physical grade with the eye height and phase, while
+   * ConnectX-7 and newer report the figure of merit their SerDes trains on.
+   *
+   * mlxlink prints the numbers and nothing else -- no pass or fail word. A
+   * physical grade in the thousands is a healthy lane and a few hundred is
+   * not; the tool's own verdict on the link is in Troubleshooting Info,
+   * which -c prints.
+   */
   private formatMLXLinkEye(hca: HCA, port: InfiniBandPort): string {
     const degraded = this.isMLXLinkPortDegraded(port);
+    const lanes = [0, 1, 2, 3];
+    // Lanes of one cable do not measure alike, so spread them, but keep it
+    // deterministic per adapter and lane so repeated runs stay comparable.
+    const vary = (lane: number, spread: number) =>
+      ((hca.id + 1) * 7919 + lane * 104729) % spread;
 
-    let output = "\nEye Opening Measurement\n";
-    output += "=======================\n\n";
+    // ConnectX-7 moved to a 7nm SerDes, which reports a figure of merit
+    // instead of a measured eye.
+    const generation = Number(
+      /ConnectX-(\d+)/.exec(hca.caType ?? "")?.[1] ?? 6,
+    );
+    if (generation >= 7) {
+      return this.formatMLXLinkBlock("EYE Opening Info", [
+        ["FOM Mode", "SLRG_FOM_MODE_EYEO"],
+        ["Lane", this.formatMLXLinkLanes(lanes)],
+        [
+          "Initial FOM",
+          this.formatMLXLinkLanes(
+            lanes.map((lane) =>
+              degraded ? 62 + vary(lane, 9) : 190 + vary(lane, 10),
+            ),
+          ),
+        ],
+        [
+          "Last FOM",
+          this.formatMLXLinkLanes(
+            lanes.map((lane) =>
+              degraded ? 58 + vary(lane, 9) : 193 + vary(lane, 16),
+            ),
+          ),
+        ],
+      ]);
+    }
 
-    [0, 1, 2, 3].forEach((lane) => {
-      // Deterministic per adapter/lane so repeated runs stay comparable.
-      const height = 125 - ((hca.id + lane * 2) % 6) - (degraded ? 70 : 0);
-      const width = 0.85 - ((hca.id + lane) % 4) * 0.01 - (degraded ? 0.3 : 0);
-      const grade = Math.max(
-        0,
-        98 - ((hca.id + lane * 3) % 5) - (degraded ? 60 : 0),
-      );
-      const verdict =
-        height >= 100 ? "Good" : height >= 70 ? "Marginal" : "Poor";
-
-      output += `Lane ${lane}:\n`;
-      output += `  Eye Height: ${height} mV (${verdict})\n`;
-      output += `  Eye Width:  ${width.toFixed(2)} UI (${verdict})\n`;
-      output += `  Grade:      ${grade}/100\n\n`;
-    });
-
-    output += degraded
-      ? "\x1b[33m⚠ Eye opening is marginal — signal integrity problem on this link\x1b[0m\n"
-      : "\x1b[32m✓ All lanes show good signal quality\x1b[0m\n";
-
-    return output;
+    return this.formatMLXLinkBlock("EYE Opening Info", [
+      [
+        "Physical Grade",
+        this.formatMLXLinkLanes(
+          lanes.map((lane) =>
+            degraded ? 620 + vary(lane, 180) : 2932 + vary(lane, 1440),
+          ),
+        ),
+      ],
+      [
+        "Height Eye Opening [mV]",
+        this.formatMLXLinkLanes(
+          lanes.map((lane) =>
+            degraded ? 11 + vary(lane, 6) : 37 + vary(lane, 21),
+          ),
+        ),
+      ],
+      [
+        "Phase  Eye Opening [psec]",
+        this.formatMLXLinkLanes(
+          lanes.map((lane) =>
+            degraded ? 3 + vary(lane, 3) : 10 + vary(lane, 6),
+          ),
+        ),
+      ],
+    ]);
   }
 
   // mlxcables - Cable/transceiver information

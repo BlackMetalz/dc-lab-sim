@@ -184,8 +184,9 @@ describe("MellanoxSimulator", () => {
       );
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toContain("Eye Opening Measurement");
-      expect(result.output).toContain("Lane 3:");
+      expect(result.output).toContain("EYE Opening Info");
+      // Four lanes on one row, not a block each.
+      expect(result.output).toMatch(/Lane +: .*0,.*1,.*2,.*3/);
     });
 
     it("errors on a device that is not in the cluster", () => {
@@ -227,12 +228,14 @@ describe("MellanoxSimulator", () => {
       expect(result.exitCode).toBe(0);
       expect(result.output).toContain("Module Info");
       expect(result.output).toContain(
-        "Vendor name                     : Mellanox",
+        "Vendor Name                     : Mellanox",
       );
       expect(result.output).toContain(
-        "Vendor OUI                      : 0x0002c9",
+        "OUI                             : Mellanox",
       );
-      expect(result.output).toContain("Temperature                     : 32 C");
+      expect(result.output).toContain(
+        "Temperature [C]                 : 32 [-10..80]",
+      );
       expect(result.output).not.toContain("Operational Info");
     });
 
@@ -243,7 +246,7 @@ describe("MellanoxSimulator", () => {
       );
       const cables = simulator.execute(parse("mlxcables --DDM"), context);
 
-      expect(module.output).toContain("32 C");
+      expect(module.output).toContain("Temperature [C]                 : 32");
       expect(cables.output).toContain("32°C");
     });
 
@@ -344,6 +347,65 @@ describe("MellanoxSimulator", () => {
 
       expect(result.exitCode).not.toBe(0);
       expect(result.output).toContain("is not supported");
+    });
+  });
+  describe("mlxlink -m / -e output format", () => {
+    const hca = "/dev/mst/mt4129_pciconf0";
+
+    const run = (cmd: string) => simulator.execute(parse(cmd), context);
+
+    it("lays Module Info out the way mlxlink does", () => {
+      const result = run(`mlxlink -d ${hca} -p 1 -m`);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("\nModule Info\n-----------\n");
+      // The rule is exactly as long as the title.
+      expect(result.output).toMatch(/^Module Info\n-{11}$/m);
+      // Labels are padded to a fixed column, values follow ": ".
+      expect(result.output).toContain("Vendor Part Number              : ");
+      expect(result.output).toContain("Identifier                      : ");
+      // Monitored readings carry their alarm range.
+      expect(result.output).toMatch(/Temperature \[C\] +: \d+ \[-10\.\.80\]/);
+    });
+
+    it("uses the field names the real tool prints", () => {
+      const result = run(`mlxlink -d ${hca} -p 1 -m`);
+
+      expect(result.output).toContain("Vendor Name");
+      expect(result.output).toContain("Vendor Serial Number");
+      expect(result.output).toContain("Cable Technology");
+      // Not the abbreviations the block used to carry.
+      expect(result.output).not.toContain("Vendor PN");
+      expect(result.output).not.toContain("Module type");
+    });
+
+    it("reports the figure of merit on ConnectX-7 silicon", () => {
+      // 7nm SerDes report a FOM rather than a measured eye.
+      const result = run(`mlxlink -d ${hca} -p 1 -e`);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toMatch(/^EYE Opening Info\n-{16}$/m);
+      expect(result.output).toContain("FOM Mode");
+      expect(result.output).toContain("Initial FOM");
+      expect(result.output).toContain("Last FOM");
+      expect(result.output).not.toContain("Physical Grade");
+    });
+
+    it("prints per-lane readings comma-joined and right-aligned", () => {
+      const result = run(`mlxlink -d ${hca} -p 1 -e`);
+
+      // Label padded to column 32, then ": ", then each lane right-aligned
+      // to width 6 and joined with a comma.
+      expect(result.output).toMatch(/^Lane {28}: {6}0(?:, {5}\d){3}$/m);
+    });
+
+    it("prints no pass or fail word in the eye block", () => {
+      const result = run(`mlxlink -d ${hca} -p 1 -e`);
+
+      // mlxlink prints numbers here; its verdict lives in Troubleshooting
+      // Info, which -c prints.
+      expect(result.output).not.toMatch(/Good|Marginal|Poor|\u2713|\u26a0/);
+      expect(result.output).not.toContain("/100");
     });
   });
 });
