@@ -34,6 +34,16 @@ const SOL_SET_USAGE =
   "  non-volatile-bit-rate       serial | 9.6 | 19.2 | 38.4 | 57.6 | 115.2\n" +
   "  volatile-bit-rate           serial | 9.6 | 19.2 | 38.4 | 57.6 | 115.2\n";
 
+/** IPMI privilege levels, as `user priv` takes them. */
+const IPMI_PRIVILEGE_LEVELS: Record<string, string> = {
+  "1": "CALLBACK",
+  "2": "USER",
+  "3": "OPERATOR",
+  "4": "ADMINISTRATOR",
+  "5": "OEM",
+  "15": "NO ACCESS",
+};
+
 /** The bit rates the SOL payload accepts, in kbps plus the serial passthrough. */
 const SOL_BIT_RATES = ["serial", "9.6", "19.2", "38.4", "57.6", "115.2"];
 
@@ -346,8 +356,10 @@ export class IpmitoolSimulator extends BaseSimulator {
     // Get the subcommand
     const subcommand = parsed.subcommands[0];
 
+    // Connection flags alone do nothing: ipmitool needs a command to run
+    // against the BMC they point at, and says so rather than offering help.
     if (!subcommand) {
-      return this.handleHelp();
+      return this.createError(`No command provided!\n\n${this.commandList()}`);
     }
 
     // Route to command handler
@@ -355,21 +367,38 @@ export class IpmitoolSimulator extends BaseSimulator {
 
     if (!handler) {
       return this.createError(
-        `Invalid command: ${subcommand}\n\n` +
-          `Commands:\n` +
-          `       sensor        Print detailed sensor information\n` +
-          `       mc            Management Controller status and global enables\n` +
-          `       chassis       Get chassis status and set power state\n` +
-          `       lan           Configure LAN Channels\n` +
-          `       user          Configure Management Controller users\n` +
-          `       sdr           Print Sensor Data Repository entries and readings\n` +
-          `       sel           Print System Event Log (SEL)\n` +
-          `       fru           Print built-in FRU and scan SDR for FRU locators\n` +
-          `       sol           Serial-over-LAN console access through the BMC\n`,
+        `Invalid command: ${subcommand}\n\n${this.commandList()}`,
       );
     }
 
     return this.safeExecuteHandler(handler, parsed, context);
+  }
+
+  /** The command list ipmitool prints when it has no command to run. */
+  private commandList(): string {
+    const commands = Array.from(this.commandMetadata.values());
+    const width = Math.max(...commands.map((cmd) => cmd.name.length));
+    return (
+      "Commands:\n" +
+      commands
+        .map((cmd) => `       ${cmd.name.padEnd(width + 2)}${cmd.description}`)
+        .join("\n") +
+      "\n"
+    );
+  }
+
+  /**
+   * The ipmitool argument vector, in the order it was typed.
+   *
+   * The parser routes a bare number to positionalArgs and every other token
+   * to subcommands, and subcommands are always the leading run, so
+   * concatenating the two restores the original order. Reading arguments
+   * straight out of parsed.subcommands drops every numeric one -- a user ID,
+   * a channel, a threshold -- and shifts the ones after it, so handlers index
+   * into this instead.
+   */
+  private args(parsed: ParsedCommand): string[] {
+    return [...parsed.subcommands, ...parsed.positionalArgs];
   }
 
   private getNode(context: CommandContext) {
@@ -533,12 +562,13 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
+    const subsubcommand = args[1];
 
     if (subsubcommand === "list" || !subsubcommand) {
       return this.createSuccess(this.formatSensorList(node.bmc.sensors));
@@ -578,7 +608,7 @@ export class IpmitoolSimulator extends BaseSimulator {
     }
 
     if (subsubcommand === "thresh") {
-      const sensorName = parsed.subcommands[2];
+      const sensorName = args[2];
       if (!sensorName) {
         return this.createError(
           "sensor thresh: Missing sensor name\nUsage: ipmitool sensor thresh <sensor_name> <threshold> <value>",
@@ -599,12 +629,13 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
+    const subsubcommand = args[1];
 
     if (subsubcommand === "info") {
       const output =
@@ -638,7 +669,7 @@ export class IpmitoolSimulator extends BaseSimulator {
     }
 
     if (subsubcommand === "reset") {
-      const action = parsed.subcommands[2];
+      const action = args[2];
       if (action === "cold" || action === "warm") {
         return this.createSuccess(`Sent ${action} reset command to MC`);
       }
@@ -659,12 +690,13 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
+    const subsubcommand = args[1];
 
     if (subsubcommand === "status") {
       const output =
@@ -683,7 +715,7 @@ export class IpmitoolSimulator extends BaseSimulator {
     }
 
     if (subsubcommand === "power") {
-      const action = parsed.subcommands[2];
+      const action = args[2];
       if (action === "status") {
         return this.createSuccess(
           `Chassis Power is ${node.bmc.powerState === "On" ? "on" : "off"}`,
@@ -732,12 +764,13 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
+    const subsubcommand = args[1];
 
     if (subsubcommand === "print") {
       const output =
@@ -764,8 +797,8 @@ export class IpmitoolSimulator extends BaseSimulator {
     }
 
     if (subsubcommand === "set") {
-      const param = parsed.subcommands[3];
-      const value = parsed.subcommands[4];
+      const param = args[3];
+      const value = args[4];
       if (param && value) {
         return this.createSuccess(
           `Setting LAN parameter "${param}" to "${value}"`,
@@ -788,7 +821,8 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     _context: CommandContext,
   ): CommandResult {
-    const subsubcommand = parsed.subcommands[1];
+    const args = this.args(parsed);
+    const subsubcommand = args[1];
 
     if (subsubcommand === "list") {
       const output =
@@ -800,31 +834,95 @@ export class IpmitoolSimulator extends BaseSimulator {
     }
 
     if (subsubcommand === "set") {
-      const action = parsed.subcommands[2];
-      const userId = parsed.subcommands[3];
-      if (action && userId) {
-        return this.createSuccess(
-          `Set User ${action} command successful (user ${userId})`,
+      const action = args[2];
+      const userId = args[3];
+
+      if (action !== "name" && action !== "password") {
+        return this.createError(
+          "user set: Missing or invalid action\n" +
+            "Usage: ipmitool user set name <user_id> <username>\n" +
+            "       ipmitool user set password <user_id> <password>",
         );
       }
-      return this.createError(
-        "user set: Missing action or user ID\nUsage: ipmitool user set <action> <user_id>",
+
+      const idError = this.validateUserId(userId);
+      if (idError) return idError;
+
+      const value = args[4];
+      if (action === "name" && !value) {
+        return this.createError(
+          "user set name: Missing username\n" +
+            "Usage: ipmitool user set name <user_id> <username>",
+        );
+      }
+      if (action === "password" && !value) {
+        // The real tool prompts for the password twice when it is left off.
+        // This terminal cannot read a hidden line, so it has to be inline.
+        return this.createError(
+          "user set password: Missing password. This terminal cannot prompt for\n" +
+            "one, so pass it on the command line.\n" +
+            "Usage: ipmitool user set password <user_id> <password>",
+        );
+      }
+
+      const label = action === "name" ? "Name" : "Password";
+      return this.createSuccess(
+        `Set User ${label} command successful (user ${userId})`,
+      );
+    }
+
+    if (subsubcommand === "priv") {
+      const userId = args[2];
+      const idError = this.validateUserId(userId);
+      if (idError) return idError;
+
+      const level = args[3];
+      if (!level || !IPMI_PRIVILEGE_LEVELS[level]) {
+        return this.createError(
+          "user priv: Missing or invalid privilege level\n" +
+            "Usage: ipmitool user priv <user_id> <privilege_level> [channel]\n" +
+            "Privilege levels: 1=CALLBACK, 2=USER, 3=OPERATOR, 4=ADMINISTRATOR,\n" +
+            "                  5=OEM, 15=NO ACCESS",
+        );
+      }
+
+      return this.createSuccess(
+        `Set Privilege Level command successful (user ${userId})`,
       );
     }
 
     if (subsubcommand === "enable" || subsubcommand === "disable") {
-      const userId = parsed.subcommands[2];
+      const userId = args[2];
       if (!userId) {
         return this.createError(
           `user ${subsubcommand}: Missing user ID\nUsage: ipmitool user ${subsubcommand} <user_id>`,
         );
       }
+      const idError = this.validateUserId(userId);
+      if (idError) return idError;
       return this.createSuccess("");
     }
 
     return this.createError(
-      "user: Missing or invalid subcommand\nUsage: ipmitool user [list|set|enable|disable]",
+      "user: Missing or invalid subcommand\nUsage: ipmitool user [list|set|priv|enable|disable]",
     );
+  }
+
+  /** Reject a user ID the BMC's user table cannot hold. */
+  private validateUserId(userId: string | undefined): CommandResult | null {
+    if (userId === undefined) {
+      return this.createError(
+        "user: Missing user ID\nUsage: ipmitool user <subcommand> <user_id> ...",
+      );
+    }
+    const value = Number(userId);
+    if (!/^\d+$/.test(userId) || value < 1 || value > 63) {
+      return this.createError(
+        `Given User ID '${userId}' is either invalid or out of range.\n` +
+          `User ID is limited to range <1..63>.`,
+      );
+    }
+    return null;
   }
 
   /**
@@ -834,12 +932,13 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
+    const subsubcommand = args[1];
 
     if (subsubcommand === "list" || !subsubcommand) {
       let output = "";
@@ -861,7 +960,7 @@ export class IpmitoolSimulator extends BaseSimulator {
     }
 
     if (subsubcommand === "type") {
-      const filterType = parsed.subcommands[2];
+      const filterType = args[2];
       if (!filterType) {
         // List available sensor types
         const types = [
@@ -919,7 +1018,8 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
-    const subsubcommand = parsed.subcommands[1];
+    const args = this.args(parsed);
+    const subsubcommand = args[1];
     const node = this.getNode(context);
 
     // Support both 'list' and 'elist' (extended list with verbose descriptions)
@@ -1048,12 +1148,13 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
+    const subsubcommand = args[1];
 
     if (
       subsubcommand === "print" ||
@@ -1088,13 +1189,14 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const subsubcommand = parsed.subcommands[1];
-    const subsubsubcommand = parsed.subcommands[2];
+    const subsubcommand = args[1];
+    const subsubsubcommand = args[2];
 
     if (subsubcommand === "power") {
       if (subsubsubcommand === "reading") {
@@ -1250,13 +1352,14 @@ export class IpmitoolSimulator extends BaseSimulator {
     parsed: ParsedCommand,
     context: CommandContext,
   ): CommandResult {
+    const args = this.args(parsed);
     const node = this.getNode(context);
     if (!node) {
       return this.createError("Error: Unable to determine current node");
     }
 
     // "ipmitool power status" → treat as "ipmitool chassis power status"
-    const subArg = parsed.subcommands[1] || "status";
+    const subArg = args[1] || "status";
 
     if (subArg === "status") {
       return this.createSuccess(
@@ -1317,7 +1420,7 @@ export class IpmitoolSimulator extends BaseSimulator {
       return this.createError("Error: Unable to determine current node");
     }
 
-    const args = this.solArgs(parsed);
+    const args = this.args(parsed).slice(1);
 
     switch (args[0]) {
       case "info":
@@ -1338,17 +1441,6 @@ export class IpmitoolSimulator extends BaseSimulator {
       default:
         return this.createError(SOL_USAGE);
     }
-  }
-
-  /**
-   * The argument vector after "sol", in the order it was typed.
-   *
-   * The parser routes a bare number to positionalArgs and everything else to
-   * subcommands, and subcommands are always the leading run of tokens, so
-   * concatenating the two restores the original order.
-   */
-  private solArgs(parsed: ParsedCommand): string[] {
-    return [...parsed.subcommands.slice(1), ...parsed.positionalArgs];
   }
 
   /**
@@ -1610,7 +1702,7 @@ export class IpmitoolSimulator extends BaseSimulator {
     const refusal = this.checkSolPayload(parsed, node);
     if (refusal) return refusal;
 
-    const args = this.solArgs(parsed);
+    const args = this.args(parsed).slice(1);
     // ipmitool takes the loop count first; ten passes is enough to show the
     // console path is stable without holding the terminal for long.
     const count = /^\d+$/.test(args[1] ?? "") ? Number(args[1]) : 10;

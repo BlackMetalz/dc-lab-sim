@@ -676,4 +676,96 @@ describe("IpmitoolSimulator", () => {
       });
     });
   });
+  describe("Numeric arguments", () => {
+    /**
+     * The parser routes a bare number to positionalArgs, so a handler that
+     * read its arguments out of parsed.subcommands lost the user ID and
+     * everything after it.
+     */
+    beforeEach(async () => {
+      await simulator["initializeDefinitionRegistry"]();
+    });
+
+    const run = (cmd: string) =>
+      simulator.execute(parse(cmd), context) as CommandResult;
+
+    it("sets a BMC user password", () => {
+      const result = run("ipmitool user set password 2 s3cret");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toBe(
+        "Set User Password command successful (user 2)",
+      );
+    });
+
+    it("sets a BMC user name", () => {
+      const result = run("ipmitool user set name 2 admin");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toBe("Set User Name command successful (user 2)");
+    });
+
+    it("asks for the password inline, since the terminal cannot prompt", () => {
+      const result = run("ipmitool user set password 2");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("Missing password");
+    });
+
+    it("rejects a user ID the BMC table cannot hold", () => {
+      const result = run("ipmitool user set password 99 s3cret");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("User ID is limited to range <1..63>.");
+    });
+
+    it("rejects an unknown set action", () => {
+      const result = run("ipmitool user set bogus 2 x");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("Missing or invalid action");
+    });
+
+    it("sets a user privilege level", () => {
+      const result = run("ipmitool user priv 2 4");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toBe(
+        "Set Privilege Level command successful (user 2)",
+      );
+    });
+
+    it("rejects an unknown privilege level", () => {
+      const result = run("ipmitool user priv 2 9");
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("Missing or invalid privilege level");
+    });
+
+    it("sets a LAN parameter past the numeric channel", () => {
+      const result = run("ipmitool lan set 1 ipaddr 192.168.1.100");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toBe(
+        'Setting LAN parameter "ipaddr" to "192.168.1.100"',
+      );
+    });
+  });
+  describe("No command", () => {
+    beforeEach(async () => {
+      await simulator["initializeDefinitionRegistry"]();
+    });
+
+    it("reports that connection flags alone are not a command", () => {
+      const result = simulator.execute(
+        parse("ipmitool -I lanplus -H 127.0.0.1 -U admin -P admin"),
+        context,
+      ) as CommandResult;
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("No command provided!");
+      expect(result.output).toContain("sol");
+      expect(result.output).toContain("chassis");
+    });
+  });
 });
