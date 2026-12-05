@@ -199,6 +199,35 @@ describe("MellanoxSimulator", () => {
       expect(result.output).toContain("not found");
     });
 
+    it("accepts the MST device id without the /dev/mst/ prefix", () => {
+      const result = simulator.execute(
+        parse("mlxlink -d mt4129_pciconf0 -c"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Physical Counters and BER Info");
+    });
+
+    it("errors on an out-of-range short name instead of answering for HCA 0", () => {
+      const result = simulator.execute(parse("mlxlink -d mlx5_99 -c"), context);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("not found");
+      expect(result.output).not.toContain("Physical Counters and BER Info");
+    });
+
+    it("errors on a device name it cannot resolve at all", () => {
+      const result = simulator.execute(
+        parse("mlxlink -d switch-01 -m"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("not found");
+      expect(result.output).not.toContain("Module Info");
+    });
+
     it("shows FEC capabilities with --show_fec, not the link state", () => {
       const result = simulator.execute(
         parse("mlxlink -d /dev/mst/mt4129_pciconf0 -p 1 --show_fec"),

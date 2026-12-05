@@ -579,7 +579,13 @@ export class MellanoxSimulator extends BaseSimulator {
 
   /**
    * Resolve an HCA from a -d value. Accepts the full MST path
-   * (/dev/mst/mt4129_pciconf0) or the short IB device name (mlx5_0).
+   * (/dev/mst/mt4129_pciconf0), the bare MST device id (mt4129_pciconf0) or
+   * the short IB device name (mlx5_0).
+   *
+   * A -d value that names none of those resolves to nothing. The real tool
+   * fails to open the device rather than quietly picking another one, and a
+   * simulator that answered for HCA 0 instead would print plausible local
+   * output for a device the user never addressed.
    */
   private resolveMLXLinkHCA(
     node: DGXNode,
@@ -590,16 +596,15 @@ export class MellanoxSimulator extends BaseSimulator {
     if (devicePath.startsWith("/dev/mst/")) return undefined;
 
     // Short name like "mlx5_0" — resolve by index: mlx5_N → hcas[N]
-    const idxMatch = devicePath.match(/mlx5_(\d+)/);
+    const idxMatch = devicePath.match(/^mlx5_(\d+)$/);
     if (idxMatch) {
       const idx = parseInt(idxMatch[1], 10);
       if (idx >= 0 && idx < node.hcas.length) return node.hcas[idx];
+      return undefined;
     }
 
-    // Fallback: try matching the short name inside the devicePath string
-    return (
-      node.hcas.find((h) => h.devicePath.includes(devicePath)) ?? node.hcas[0]
-    );
+    // Bare MST device id, i.e. the path with /dev/mst/ left off.
+    return node.hcas.find((h) => h.devicePath === `/dev/mst/${devicePath}`);
   }
 
   /**
