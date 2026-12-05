@@ -155,4 +155,13 @@ describe("BfbInstallSimulator", () => {
     expect(result.output).toContain("BlueField firmware only");
     expect(result.output).toContain("systemctl status rshim");
   });
+  it("rejects an option it does not know instead of blaming the image", async () => {
+    const result = await run("bfb-install --version");
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.output).toContain("-E- Invalid argument: --version");
+    expect(result.output).not.toContain("No BFB image given");
+    // The usage still follows, so the real options are one screen away.
+    expect(result.output).toContain("--bfb");
+  });
 });

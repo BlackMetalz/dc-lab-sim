@@ -26,6 +26,20 @@ import { BaseSimulator } from "./BaseSimulator";
 /** RShim devices the host sees, one per BlueField. */
 const RSHIM_DEVICES = ["rshim0", "rshim1"];
 
+/** The options bfb-install takes. Anything else is a command-line error. */
+const KNOWN_FLAGS = new Set([
+  "b",
+  "bfb",
+  "c",
+  "config",
+  "r",
+  "rshim",
+  "d",
+  "deferred",
+  "h",
+  "help",
+]);
+
 /** Boot status lines the DPU reports while a full BF-Bundle installs. */
 const FULL_INSTALL_STATUS = [
   "INFO[PSC]: PSC BL1 START",
@@ -89,6 +103,19 @@ export class BfbInstallSimulator extends BaseSimulator {
   ): Promise<CommandResult> {
     if (this.hasAnyFlag(parsed, ["h", "help"])) {
       return this.createSuccess(this.formatHelp());
+    }
+
+    // An option the script does not know is rejected before it looks for an
+    // image, so an unrecognised flag is reported as such rather than as a
+    // missing BFB. bfb-install has no --version: the BFB file name carries
+    // the version being installed.
+    for (const flag of parsed.flags.keys()) {
+      if (!KNOWN_FLAGS.has(flag)) {
+        const spelling = flag.length === 1 ? `-${flag}` : `--${flag}`;
+        return this.createError(
+          `-E- Invalid argument: ${spelling}\n\n` + this.formatHelp(),
+        );
+      }
     }
 
     const bfb = this.getFlagString(parsed, ["b", "bfb"]);
