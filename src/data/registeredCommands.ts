@@ -65,6 +65,8 @@ export const TERMINAL_COMMANDS = new Set<string>([
   "mlxcables",
   "mlxup",
   "mlxfwmanager",
+  "flint",
+  "mstflint",
   "nvfwupd",
 
   // BCM tools

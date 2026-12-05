@@ -33,6 +33,7 @@ import { BfbInstallSimulator } from "@/simulators/bfbInstallSimulator";
 import { BcmValidatePodSimulator } from "@/simulators/bcmValidatePodSimulator";
 import { NvosSimulator } from "@/simulators/nvosSimulator";
 import { MlxfwresetSimulator } from "@/simulators/mlxfwresetSimulator";
+import { FlintSimulator } from "@/simulators/flintSimulator";
 import { GdscheckSimulator } from "@/simulators/gdscheckSimulator";
 import { IorSimulator } from "@/simulators/iorSimulator";
 import { ClusterKitSimulator } from "@/simulators/clusterKitSimulator";
@@ -195,6 +196,7 @@ export const Terminal: React.FC<TerminalProps> = ({
   const bcmvalidatepodSimulator = useRef(new BcmValidatePodSimulator());
   const nvSimulator = useRef(new NvosSimulator());
   const mlxfwresetSimulator = useRef(new MlxfwresetSimulator());
+  const flintSimulator = useRef(new FlintSimulator());
   const gdscheckSimulator = useRef(new GdscheckSimulator());
   const iorSimulator = useRef(new IorSimulator());
   const clusterKitSimulator = useRef(new ClusterKitSimulator());
@@ -807,6 +809,12 @@ export const Terminal: React.FC<TerminalProps> = ({
     router.registerMany(
       ["mst", "mlxconfig", "mlxlink", "mlxcables", "mlxup", "mlxfwmanager"],
       simHandler(mellanoxSimulator.current),
+    );
+
+    // flint and its open-source build mstflint share one simulator.
+    router.registerMany(
+      ["flint", "mstflint"],
+      simHandler(flintSimulator.current),
     );
 
     // BCM tools

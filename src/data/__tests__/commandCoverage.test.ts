@@ -64,7 +64,6 @@ const ALLOWLIST_DOCS_ONLY = new Set<string>([
   "saquery",
 
   // ── Mellanox / firmware extras ───────────────────────────────────────────
-  "flint",
   "fwupdmgr",
   "mlxdump",
   "mlxfwreset",

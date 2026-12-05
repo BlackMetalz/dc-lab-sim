@@ -1049,6 +1049,44 @@ export const COMMAND_METADATA: Record<string, CommandMetadata> = {
     ],
   },
 
+  flint: {
+    name: "flint",
+    aliases: ["mstflint"],
+    category: "firmware",
+    shortDescription: "Query and verify adapter or switch firmware",
+    longDescription:
+      "flint (Mellanox FLash INTerface) reads and writes the firmware image on NVIDIA/Mellanox adapters and switches. Its query command prints the firmware version, the PSID that identifies the board, and the GUIDs burned into it. Because it can address a device in band with lid-<LID>, one host can inventory the firmware of every switch in the fabric without logging in to each switch console. mstflint is the open-source build of the same tool.",
+    syntax: "flint -d <device> | -i <image> <q|v|b>",
+    difficulty: "advanced",
+    domains: ["domain4"],
+
+    examples: [
+      {
+        command: "flint -d /dev/mst/mt4129_pciconf0 q",
+        description: "Query the firmware on a local adapter",
+      },
+      {
+        command: "flint -d lid-20 q",
+        description: "Query a switch over the fabric by its LID",
+      },
+      {
+        command: "flint -i fw-ConnectX7-rel-28_39_1002.bin q",
+        description: "Read the version and PSID out of an image file",
+      },
+    ],
+
+    whenToUse:
+      "Use flint to inventory firmware versions and PSIDs before an upgrade, to confirm what image a device is actually running, and to read a switch's firmware from a host instead of its console.",
+
+    relatedCommands: ["mlxfwmanager", "mlxup", "mlxconfig", "mlxfwreset"],
+
+    commonMistakes: [
+      "Reaching for mlxconfig to read a firmware version - mlxconfig shows configuration, flint shows the image",
+      "Reading mlxlink --show_module for firmware - that is the transceiver's firmware, not the device's",
+      "Burning an image whose PSID does not match the board",
+    ],
+  },
+
   mlxup: {
     name: "mlxup",
     category: "firmware",
