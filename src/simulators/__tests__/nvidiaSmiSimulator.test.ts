@@ -164,6 +164,36 @@ describe("NvidiaSmiSimulator", () => {
       expect(result.output).toMatch(/\d+ MiB/);
     });
 
+    it("rejects an unknown display type instead of logging it per GPU", () => {
+      const result = simulator.execute(parse("nvidia-smi -q -d XID"), context);
+
+      // The real tool checks -d before it reads any GPU, so nothing of the
+      // normal log is printed.
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("Unknown display type: XID");
+      expect(result.output).not.toContain("NVSMI LOG");
+      expect(result.output).not.toContain("Attached GPUs");
+    });
+
+    it("names the valid display types and where XIDs actually live", () => {
+      const result = simulator.execute(parse("nvidia-smi -q -d XID"), context);
+
+      expect(result.output).toContain("MEMORY");
+      expect(result.output).toContain("ROW_REMAPPER");
+      expect(result.output).toContain("dmesg | grep -i xid");
+    });
+
+    it("rejects the whole list when one type of several is unknown", () => {
+      const result = simulator.execute(
+        parse("nvidia-smi -q -d MEMORY,XID"),
+        context,
+      );
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain("Unknown display type: XID");
+      expect(result.output).not.toContain("FB Memory Usage");
+    });
+
     it("should show specific GPU with -q -i 0", () => {
       const parsed = parse("nvidia-smi -q -i 0");
       const result = simulator.execute(parsed, context);

@@ -822,6 +822,24 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       .toUpperCase()
       .split(",")
       .map((d) => d.trim());
+
+    // nvidia-smi checks the display type before it reads any GPU, so an
+    // unrecognised one fails outright instead of appearing as a note inside
+    // an otherwise normal log.
+    const unknown = displayTypes.find((dtype) => !DISPLAY_FORMATTERS[dtype]);
+    if (unknown) {
+      return this.createError(
+        `Unknown display type: ${unknown}\n\n` +
+          `Valid display types are:\n` +
+          Object.keys(DISPLAY_FORMATTERS)
+            .map((name) => `    ${name}`)
+            .join("\n") +
+          `\n\nXID errors are not one of them: the driver logs them to the\n` +
+          `kernel ring buffer, so read them with 'dmesg | grep -i xid', or\n` +
+          `see the per-GPU health summary with 'nvidia-smi -q'.`,
+      );
+    }
+
     const timestamp = new Date().toISOString();
     const driverVersion = node?.nvidiaDriverVersion || "535.129.03";
 
@@ -835,12 +853,8 @@ export class NvidiaSmiSimulator extends BaseSimulator {
       output += `\nGPU ${gpu.id.toString().padStart(8, "0")}\n`;
 
       for (const dtype of displayTypes) {
-        const formatter = DISPLAY_FORMATTERS[dtype];
-        if (formatter) {
-          output += formatter(gpu, node);
-        } else {
-          output += `    Unknown display type: ${dtype}\n`;
-        }
+        // Every type was checked above, so a formatter is always there.
+        output += DISPLAY_FORMATTERS[dtype](gpu, node);
       }
     }
 
