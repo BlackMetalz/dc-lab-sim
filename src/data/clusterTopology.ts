@@ -47,6 +47,14 @@ export const SU_FABRIC_TABLE: ReadonlyArray<{
 
 export type FabricNetworkId = "compute" | "storage" | "in-band" | "oob";
 
+/** Every network, in the order the reference architecture introduces them. */
+export const ALL_NETWORKS: FabricNetworkId[] = [
+  "compute",
+  "storage",
+  "in-band",
+  "oob",
+];
+
 export interface FabricNetwork {
   id: FabricNetworkId;
   label: string;
@@ -457,9 +465,9 @@ export function buildClusterTopology(cluster: ClusterConfig): ClusterTopology {
   const oobClients = components.filter(
     (c) => !oobSwitches.some((s) => s.id === c.id),
   );
-  for (const client of oobClients) {
-    const sw = oobSwitches[0];
-    if (!sw) break;
+  oobClients.forEach((client, i) => {
+    const sw = oobSwitches[i % Math.max(oobSwitches.length, 1)];
+    if (!sw) return;
     addLink({
       id: `oob-${client.id}`,
       network: "oob",
@@ -468,7 +476,7 @@ export function buildClusterTopology(cluster: ClusterConfig): ClusterTopology {
       rateGbs: ETHERNET_SWITCHES.oob.rateGbs,
       sourcing: "documented",
     });
-  }
+  });
 
   // Documented: OOB is uplinked to in-band so management nodes reach it at
   // high speed. This is the one deliberate crossing between the two planes.
