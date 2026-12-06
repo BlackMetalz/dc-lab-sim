@@ -29,6 +29,11 @@ const Documentation = lazy(() =>
 const About = lazy(() =>
   import("./components/About").then((m) => ({ default: m.About })),
 );
+const TopologyView = lazy(() =>
+  import("./components/TopologyView").then((m) => ({
+    default: m.TopologyView,
+  })),
+);
 const IncidentWorkspace = lazy(() =>
   import("./components/IncidentWorkspace").then((m) => ({
     default: m.IncidentWorkspace,
@@ -184,6 +189,7 @@ function App() {
     const tourIdMap: Record<View, TourId> = {
       simulator: "simulator",
       labs: "labs",
+      topology: "topology",
       reference: "docs",
       exams: "exams",
       about: "about",
@@ -379,6 +385,8 @@ function App() {
                   onOpenMasteryQuiz={handleOpenMasteryQuiz}
                 />
               )}
+
+              {currentView === "topology" && <TopologyView />}
 
               {currentView === "reference" && <Documentation />}
 

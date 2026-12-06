@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   SIMULATOR_TOUR_STEPS,
   LABS_TOUR_STEPS,
+  TOPOLOGY_TOUR_STEPS,
   DOCS_TOUR_STEPS,
   EXAMS_TOUR_STEPS,
   ABOUT_TOUR_STEPS,
@@ -57,7 +58,14 @@ describe("tourSteps", () => {
   });
 
   it("TOUR_STEPS maps all tour IDs", () => {
-    const ids: TourId[] = ["simulator", "labs", "docs", "exams", "about"];
+    const ids: TourId[] = [
+      "simulator",
+      "labs",
+      "topology",
+      "docs",
+      "exams",
+      "about",
+    ];
     for (const id of ids) {
       expect(TOUR_STEPS[id]).toBeDefined();
       expect(TOUR_STEPS[id].length).toBeGreaterThan(0);
@@ -68,6 +76,7 @@ describe("tourSteps", () => {
     const allTours = [
       SIMULATOR_TOUR_STEPS,
       LABS_TOUR_STEPS,
+      TOPOLOGY_TOUR_STEPS,
       DOCS_TOUR_STEPS,
       EXAMS_TOUR_STEPS,
       ABOUT_TOUR_STEPS,
@@ -82,6 +91,7 @@ describe("tourSteps", () => {
     const allSteps = [
       ...SIMULATOR_TOUR_STEPS,
       ...LABS_TOUR_STEPS,
+      ...TOPOLOGY_TOUR_STEPS,
       ...DOCS_TOUR_STEPS,
       ...EXAMS_TOUR_STEPS,
       ...ABOUT_TOUR_STEPS,

@@ -3,6 +3,7 @@ import {
   Monitor,
   BookOpen,
   FlaskConical,
+  CircuitBoard,
   GraduationCap,
   Play,
   Pause,
@@ -19,7 +20,13 @@ import { FeedbackModal } from "./FeedbackModal";
 import type { ClusterConfig } from "../types/hardware";
 import type { SyncStatus } from "../hooks/useCloudSync";
 
-export type View = "simulator" | "labs" | "exams" | "reference" | "about";
+export type View =
+  | "simulator"
+  | "labs"
+  | "topology"
+  | "exams"
+  | "reference"
+  | "about";
 
 interface AppHeaderProps {
   currentView: View;
@@ -249,6 +256,23 @@ export function AppHeader({
                     {dueReviewCount > 9 ? "9+" : dueReviewCount}
                   </span>
                 )}
+              </button>
+              <button
+                role="tab"
+                id="tab-topology"
+                data-tour="tab-topology"
+                data-testid="nav-topology"
+                aria-selected={currentView === "topology"}
+                aria-controls="panel-topology"
+                onClick={() => onViewChange("topology")}
+                className={`flex items-center gap-2 px-4 py-3 border-b-2 transition-colors ${
+                  currentView === "topology"
+                    ? "border-nvidia-green text-nvidia-green"
+                    : "border-transparent text-gray-400 hover:text-gray-200"
+                }`}
+              >
+                <CircuitBoard className="w-4 h-4" />
+                <span className="font-medium">Topology</span>
               </button>
               <button
                 role="tab"

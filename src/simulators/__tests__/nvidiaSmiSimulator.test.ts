@@ -458,6 +458,58 @@ describe("NvidiaSmiSimulator", () => {
       }
     });
 
+    it("lists every mlx5 adapter on a mapped system, not just two", () => {
+      const result = simulator.execute(parse("nvidia-smi topo -m"), context);
+      const header = result.output.split("\n")[0];
+      // The DGX H100 has 8 compute adapters plus 4 storage/management ports.
+      for (let i = 0; i <= 11; i++) {
+        expect(header).toContain(`mlx5_${i}`);
+      }
+      expect(header).toContain("CPU Affinity");
+      expect(header).toContain("NUMA Affinity");
+    });
+
+    it("reports real per-socket CPU affinity instead of a fixed range", () => {
+      const result = simulator.execute(parse("nvidia-smi topo -m"), context);
+      const rows = result.output.split("\n").filter((l) => /^GPU\d/.test(l));
+      // Xeon 8480C: 56 cores a socket, hyperthread siblings from 112.
+      expect(rows[0]).toContain("0-55,112-167");
+      expect(rows[7]).toContain("56-111,168-223");
+      expect(rows[0]).not.toContain("0-63");
+    });
+
+    it("splits NUMA affinity across both sockets", () => {
+      const result = simulator.execute(parse("nvidia-smi topo -m"), context);
+      const numa = result.output
+        .split("\n")
+        .filter((l) => /^GPU\d/.test(l))
+        .map((l) => l.trim().split("\t").pop());
+      expect(numa).toEqual(["0", "0", "0", "0", "1", "1", "1", "1"]);
+    });
+
+    it("distinguishes paired, same-socket and cross-socket adapters", () => {
+      const result = simulator.execute(parse("nvidia-smi topo -m"), context);
+      const lines = result.output.split("\n");
+      const header = lines[0].split("\t");
+      const gpu0 = lines.find((l) => l.startsWith("GPU0"))!.split("\t");
+      const cell = (device: string) => gpu0[header.indexOf(device)];
+
+      // GPU0 is paired with mlx5_0 behind a shared PCIe switch.
+      expect(cell("mlx5_0")).toBe("PXB");
+      // mlx5_1 is a storage port on the same socket, via the host bridge.
+      expect(cell("mlx5_1")).toBe("PHB");
+      // mlx5_11 serves GPU7 on the other socket.
+      expect(cell("mlx5_11")).toBe("SYS");
+    });
+
+    it("still prints the legend", () => {
+      const result = simulator.execute(parse("nvidia-smi topo -m"), context);
+      expect(result.output).toContain("Legend:");
+      for (const code of ["X", "SYS", "NODE", "PHB", "PXB", "PIX", "NV#"]) {
+        expect(result.output).toContain(`  ${code}`);
+      }
+    });
+
     it("should show X for self-connections", () => {
       const parsed = parse("nvidia-smi topo -m");
       const result = simulator.execute(parsed, context);

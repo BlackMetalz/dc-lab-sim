@@ -29,6 +29,25 @@ export interface DGXLayout {
 }
 
 /**
+ * All-to-all GPU pairs, C(8,2) = 28.
+ *
+ * Every DGX layout here is fully connected through its NVSwitch fabric, so
+ * they share this list rather than repeating it. Generated rather than written
+ * out, so the pair count cannot drift from the GPU count.
+ */
+function allToAllPairs(
+  gpuCount: number,
+): Array<{ from: number; to: number; nvSwitchId?: number }> {
+  const pairs: Array<{ from: number; to: number; nvSwitchId?: number }> = [];
+  for (let from = 0; from < gpuCount; from++) {
+    for (let to = from + 1; to < gpuCount; to++) {
+      pairs.push({ from, to });
+    }
+  }
+  return pairs;
+}
+
+/**
  * DGX A100 Layout
  *
  * 8 GPUs arranged in 2 rows of 4, connected via 6 NVSwitch 2.0 chips.
@@ -62,37 +81,8 @@ export const DGX_A100_LAYOUT: DGXLayout = {
     { id: 4, x: 0.5, y: 0.58, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
     { id: 5, x: 0.7, y: 0.58, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
   ],
-  nvLinkConnections: [
-    // All-to-all via NVSwitch fabric (28 unique pairs, C(8,2))
-    { from: 0, to: 1 },
-    { from: 0, to: 2 },
-    { from: 0, to: 3 },
-    { from: 0, to: 4 },
-    { from: 0, to: 5 },
-    { from: 0, to: 6 },
-    { from: 0, to: 7 },
-    { from: 1, to: 2 },
-    { from: 1, to: 3 },
-    { from: 1, to: 4 },
-    { from: 1, to: 5 },
-    { from: 1, to: 6 },
-    { from: 1, to: 7 },
-    { from: 2, to: 3 },
-    { from: 2, to: 4 },
-    { from: 2, to: 5 },
-    { from: 2, to: 6 },
-    { from: 2, to: 7 },
-    { from: 3, to: 4 },
-    { from: 3, to: 5 },
-    { from: 3, to: 6 },
-    { from: 3, to: 7 },
-    { from: 4, to: 5 },
-    { from: 4, to: 6 },
-    { from: 4, to: 7 },
-    { from: 5, to: 6 },
-    { from: 5, to: 7 },
-    { from: 6, to: 7 },
-  ],
+  // All-to-all via the NVSwitch fabric.
+  nvLinkConnections: allToAllPairs(8),
 };
 
 /**
@@ -122,37 +112,8 @@ export const DGX_H100_LAYOUT: DGXLayout = {
     { id: 2, x: 0.65, y: 0.65, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
     { id: 3, x: 0.35, y: 0.65, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
   ],
-  nvLinkConnections: [
-    // Full mesh through NVSwitch (all-to-all)
-    { from: 0, to: 1 },
-    { from: 0, to: 2 },
-    { from: 0, to: 3 },
-    { from: 0, to: 4 },
-    { from: 0, to: 5 },
-    { from: 0, to: 6 },
-    { from: 0, to: 7 },
-    { from: 1, to: 2 },
-    { from: 1, to: 3 },
-    { from: 1, to: 4 },
-    { from: 1, to: 5 },
-    { from: 1, to: 6 },
-    { from: 1, to: 7 },
-    { from: 2, to: 3 },
-    { from: 2, to: 4 },
-    { from: 2, to: 5 },
-    { from: 2, to: 6 },
-    { from: 2, to: 7 },
-    { from: 3, to: 4 },
-    { from: 3, to: 5 },
-    { from: 3, to: 6 },
-    { from: 3, to: 7 },
-    { from: 4, to: 5 },
-    { from: 4, to: 6 },
-    { from: 4, to: 7 },
-    { from: 5, to: 6 },
-    { from: 5, to: 7 },
-    { from: 6, to: 7 },
-  ],
+  // All-to-all via the NVSwitch fabric.
+  nvLinkConnections: allToAllPairs(8),
 };
 
 /**
@@ -183,37 +144,8 @@ export const DGX_B200_LAYOUT: DGXLayout = {
     { id: 0, x: 0.38, y: 0.5, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
     { id: 1, x: 0.62, y: 0.5, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
   ],
-  nvLinkConnections: [
-    // All-to-all via NVSwitch fabric (28 unique pairs, C(8,2))
-    { from: 0, to: 1 },
-    { from: 0, to: 2 },
-    { from: 0, to: 3 },
-    { from: 0, to: 4 },
-    { from: 0, to: 5 },
-    { from: 0, to: 6 },
-    { from: 0, to: 7 },
-    { from: 1, to: 2 },
-    { from: 1, to: 3 },
-    { from: 1, to: 4 },
-    { from: 1, to: 5 },
-    { from: 1, to: 6 },
-    { from: 1, to: 7 },
-    { from: 2, to: 3 },
-    { from: 2, to: 4 },
-    { from: 2, to: 5 },
-    { from: 2, to: 6 },
-    { from: 2, to: 7 },
-    { from: 3, to: 4 },
-    { from: 3, to: 5 },
-    { from: 3, to: 6 },
-    { from: 3, to: 7 },
-    { from: 4, to: 5 },
-    { from: 4, to: 6 },
-    { from: 4, to: 7 },
-    { from: 5, to: 6 },
-    { from: 5, to: 7 },
-    { from: 6, to: 7 },
-  ],
+  // All-to-all via the NVSwitch fabric.
+  nvLinkConnections: allToAllPairs(8),
 };
 
 /**
@@ -246,37 +178,8 @@ export const DGX_GB200_LAYOUT: DGXLayout = {
     { id: 0, x: 0.38, y: 0.5, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
     { id: 1, x: 0.62, y: 0.5, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
   ],
-  nvLinkConnections: [
-    // All-to-all via NVSwitch fabric (28 unique pairs, C(8,2))
-    { from: 0, to: 1 },
-    { from: 0, to: 2 },
-    { from: 0, to: 3 },
-    { from: 0, to: 4 },
-    { from: 0, to: 5 },
-    { from: 0, to: 6 },
-    { from: 0, to: 7 },
-    { from: 1, to: 2 },
-    { from: 1, to: 3 },
-    { from: 1, to: 4 },
-    { from: 1, to: 5 },
-    { from: 1, to: 6 },
-    { from: 1, to: 7 },
-    { from: 2, to: 3 },
-    { from: 2, to: 4 },
-    { from: 2, to: 5 },
-    { from: 2, to: 6 },
-    { from: 2, to: 7 },
-    { from: 3, to: 4 },
-    { from: 3, to: 5 },
-    { from: 3, to: 6 },
-    { from: 3, to: 7 },
-    { from: 4, to: 5 },
-    { from: 4, to: 6 },
-    { from: 4, to: 7 },
-    { from: 5, to: 6 },
-    { from: 5, to: 7 },
-    { from: 6, to: 7 },
-  ],
+  // All-to-all via the NVSwitch fabric.
+  nvLinkConnections: allToAllPairs(8),
 };
 
 /**
@@ -309,37 +212,8 @@ export const DGX_VR200_LAYOUT: DGXLayout = {
     { id: 0, x: 0.38, y: 0.5, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
     { id: 1, x: 0.62, y: 0.5, connectedGPUs: [0, 1, 2, 3, 4, 5, 6, 7] },
   ],
-  nvLinkConnections: [
-    // All-to-all via NVSwitch fabric (28 unique pairs, C(8,2))
-    { from: 0, to: 1 },
-    { from: 0, to: 2 },
-    { from: 0, to: 3 },
-    { from: 0, to: 4 },
-    { from: 0, to: 5 },
-    { from: 0, to: 6 },
-    { from: 0, to: 7 },
-    { from: 1, to: 2 },
-    { from: 1, to: 3 },
-    { from: 1, to: 4 },
-    { from: 1, to: 5 },
-    { from: 1, to: 6 },
-    { from: 1, to: 7 },
-    { from: 2, to: 3 },
-    { from: 2, to: 4 },
-    { from: 2, to: 5 },
-    { from: 2, to: 6 },
-    { from: 2, to: 7 },
-    { from: 3, to: 4 },
-    { from: 3, to: 5 },
-    { from: 3, to: 6 },
-    { from: 3, to: 7 },
-    { from: 4, to: 5 },
-    { from: 4, to: 6 },
-    { from: 4, to: 7 },
-    { from: 5, to: 6 },
-    { from: 5, to: 7 },
-    { from: 6, to: 7 },
-  ],
+  // All-to-all via the NVSwitch fabric.
+  nvLinkConnections: allToAllPairs(8),
 };
 
 /**

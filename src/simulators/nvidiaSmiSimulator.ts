@@ -8,6 +8,7 @@ import {
 import { MIG_PROFILES } from "@/utils/clusterFactory";
 import { generateTimestamp } from "@/utils/outputTemplates";
 import { getHardwareSpecs } from "@/data/hardwareSpecs";
+import { getInternalTopology, buildTopoMatrix } from "@/data/dgxInternals";
 import {
   DISPLAY_FORMATTERS,
   getThermalThresholds,
@@ -67,6 +68,18 @@ function getArchitecture(systemType?: string): string {
   const specs = getHardwareSpecs(systemType);
   return specs.system.generation;
 }
+
+const TOPO_LEGEND = `
+Legend:
+
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)
+  PIX  = Connection traversing at most a single PCIe bridge
+  NV#  = Connection traversing a bonded set of # NVLinks
+`;
 
 export class NvidiaSmiSimulator extends BaseSimulator {
   /**
@@ -1497,36 +1510,79 @@ export class NvidiaSmiSimulator extends BaseSimulator {
     }
 
     if (this.hasAnyFlag(parsed, ["m", "matrix"])) {
-      // Use hardware specs registry for NVLink label
-      const specs = getHardwareSpecs(node.systemType || "DGX-A100");
-      const nvLinkLabel = specs.nvlink.nvLinkLabel;
-
-      let output =
-        "\tGPU0\tGPU1\tGPU2\tGPU3\tGPU4\tGPU5\tGPU6\tGPU7\tmlx5_0\tmlx5_1\tCPU Affinity\tNUMA Affinity\n";
-      node.gpus.forEach((_gpu, i) => {
-        output += `GPU${i}\t`;
-        for (let j = 0; j < 8; j++) {
-          if (i === j) output += " X\t";
-          else output += `${nvLinkLabel}\t`;
-        }
-        output += "SYS\tSYS\t0-63\t0\n";
-      });
-
-      output += `\nLegend:\n\n`;
-      output += `  X    = Self\n`;
-      output += `  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n`;
-      output += `  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n`;
-      output += `  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n`;
-      output += `  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n`;
-      output += `  PIX  = Connection traversing at most a single PCIe bridge\n`;
-      output += `  NV#  = Connection traversing a bonded set of # NVLinks\n`;
-
-      return this.createSuccess(output);
+      return this.createSuccess(this.buildTopoMatrixOutput(node) + TOPO_LEGEND);
     }
 
     return this.createError(
       "nvidia-smi topo: Missing required option: -m/--matrix\nTry 'nvidia-smi topo --help' for more information.",
     );
+  }
+
+  /**
+   * Render the `topo -m` table.
+   *
+   * Where the system's internal interconnect has been modelled, every cell is
+   * the classification of a real route through that graph, so the matrix, the
+   * Topology view and the hardware all agree. For systems that have not been
+   * mapped yet the table falls back to a conservative rendering driven by the
+   * node's own GPU and adapter inventory.
+   */
+  private buildTopoMatrixOutput(node: DGXNode): string {
+    const internals = getInternalTopology(node.systemType || "DGX-A100");
+
+    if (internals) {
+      const matrix = buildTopoMatrix(internals);
+      const header = [
+        "",
+        ...matrix.gpus.map((_g, i) => `GPU${i}`),
+        ...matrix.adapters.map((a) => a.deviceName ?? ""),
+        "CPU Affinity",
+        "NUMA Affinity",
+      ].join("\t");
+
+      const rows = matrix.rows.map((row, i) =>
+        [
+          `GPU${i}`,
+          ...row.cells.map((c) => (c === "X" ? " X" : c)),
+          row.cpuAffinity,
+          String(row.numaNode),
+        ].join("\t"),
+      );
+
+      return [header, ...rows].join("\n") + "\n";
+    }
+
+    // Unmapped architecture: use what the node itself reports rather than a
+    // fixed eight GPUs and two adapters.
+    const specs = getHardwareSpecs(node.systemType || "DGX-A100");
+    const nvLinkLabel = specs.nvlink.nvLinkLabel;
+    const gpuCount = node.gpus.length;
+    const adapterNames = Array.from(
+      { length: node.hcas.length || specs.network.hcaCount },
+      (_v, i) => `mlx5_${i}`,
+    );
+
+    const header = [
+      "",
+      ...Array.from({ length: gpuCount }, (_v, i) => `GPU${i}`),
+      ...adapterNames,
+      "CPU Affinity",
+      "NUMA Affinity",
+    ].join("\t");
+
+    const rows = node.gpus.map((_gpu, i) =>
+      [
+        `GPU${i}`,
+        ...Array.from({ length: gpuCount }, (_v, j) =>
+          i === j ? " X" : nvLinkLabel,
+        ),
+        ...adapterNames.map(() => "SYS"),
+        "0-63",
+        "0",
+      ].join("\t"),
+    );
+
+    return [header, ...rows].join("\n") + "\n";
   }
 
   /**

@@ -9,6 +9,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import * as d3 from "d3";
 import type { DGXNode, GPU } from "@/types/hardware";
 import { useContainerSize } from "@/hooks/useContainerSize";
+import { getHardwareSpecs } from "@/data/hardwareSpecs";
 
 interface NVSwitchTopologyProps {
   node: DGXNode;
@@ -91,14 +92,18 @@ export const NVSwitchTopology: React.FC<NVSwitchTopologyProps> = ({
       .attr("offset", "100%")
       .attr("stop-color", "#4a7c00");
 
-    // Create NVSwitch nodes (6 switches in DGX A100/H100)
+    // NVSwitch count varies by architecture: 6 on DGX A100, 4 on H100/H200,
+    // 2 on Blackwell. Read it from the spec rather than assuming six.
+    const switchCount = getHardwareSpecs(node.systemType || "DGX-A100").nvlink
+      .nvSwitchCount;
+    const perRow = Math.ceil(switchCount / 2);
     const nvSwitches: SwitchNode[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < switchCount; i++) {
       nvSwitches.push({
         id: `nvswitch-${i}`,
         type: "nvswitch",
-        x: 200 + (i % 3) * 250,
-        y: 200 + Math.floor(i / 3) * 200,
+        x: 200 + (i % perRow) * (750 / perRow),
+        y: 200 + Math.floor(i / perRow) * 200,
         health: "OK",
       });
     }
@@ -118,7 +123,7 @@ export const NVSwitchTopology: React.FC<NVSwitchTopologyProps> = ({
     }));
 
     // Create links between GPUs and NVSwitches
-    // Each GPU connects to all 6 NVSwitches via NVLink
+    // Each GPU connects to every NVSwitch via NVLink
     interface LinkData {
       source: { x: number; y: number };
       target: { x: number; y: number };

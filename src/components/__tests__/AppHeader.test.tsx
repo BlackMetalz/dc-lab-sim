@@ -12,6 +12,7 @@ vi.mock("lucide-react", () => {
     Monitor: mk("Monitor"),
     BookOpen: mk("BookOpen"),
     FlaskConical: mk("FlaskConical"),
+    CircuitBoard: mk("CircuitBoard"),
     GraduationCap: mk("GraduationCap"),
     Play: mk("Play"),
     Pause: mk("Pause"),
@@ -86,6 +87,7 @@ describe("AppHeader", () => {
   it("renders navigation tabs", () => {
     render(<AppHeader {...defaultProps} />);
     expect(screen.getByText("Simulator")).toBeInTheDocument();
+    expect(screen.getByText("Topology")).toBeInTheDocument();
     expect(screen.getByText("Exams")).toBeInTheDocument();
     expect(screen.getByText("About")).toBeInTheDocument();
   });

@@ -16,7 +16,13 @@ export interface TourStep {
   placement: "top" | "bottom" | "left" | "right";
 }
 
-export type TourId = "simulator" | "labs" | "docs" | "exams" | "about";
+export type TourId =
+  | "simulator"
+  | "labs"
+  | "topology"
+  | "docs"
+  | "exams"
+  | "about";
 
 export const SIMULATOR_TOUR_STEPS: TourStep[] = [
   {
@@ -243,9 +249,48 @@ export const ABOUT_TOUR_STEPS: TourStep[] = [
   },
 ];
 
+export const TOPOLOGY_TOUR_STEPS: TourStep[] = [
+  {
+    selector: '[data-tour="topology-diagram"]',
+    title: "Inside the Chassis",
+    description:
+      "A cut-away of one DGX node: CPU sockets at the top, the PCIe switch layer beneath them, and the GPU tray with its NVSwitches at the bottom. Click any component to inspect it.",
+    placement: "top",
+  },
+  {
+    selector: '[data-tour="topology-search"]',
+    title: "Find a Component",
+    description:
+      "Search by name, device or PCI address. Type 'mlx5' to light up the network adapters, or a GPU number to see which adapter it is paired with.",
+    placement: "bottom",
+  },
+  {
+    selector: '[data-tour="topology-layers"]',
+    title: "Interconnect Layers",
+    description:
+      "Toggle NVLink, PCIe and the inter-socket link independently. Turning off NVLink is the quickest way to see the PCIe tree on its own.",
+    placement: "bottom",
+  },
+  {
+    selector: '[data-tour="topology-trace"]',
+    title: "Trace a Route",
+    description:
+      "Pick any two components to see the exact path between them and the code nvidia-smi topo -m prints for it. The matrix below the diagram is built the same way, so you can click a cell to trace that pair.",
+    placement: "top",
+  },
+  {
+    selector: '[data-tour="topology-caveats"]',
+    title: "What Is Documented",
+    description:
+      "Parts of this diagram are inferred rather than published by NVIDIA. Anything inferred is labelled, and the caveats are listed here.",
+    placement: "top",
+  },
+];
+
 export const TOUR_STEPS: Record<TourId, TourStep[]> = {
   simulator: SIMULATOR_TOUR_STEPS,
   labs: LABS_TOUR_STEPS,
+  topology: TOPOLOGY_TOUR_STEPS,
   docs: DOCS_TOUR_STEPS,
   exams: EXAMS_TOUR_STEPS,
   about: ABOUT_TOUR_STEPS,
