@@ -135,6 +135,25 @@ describe("TopologyView", () => {
     ).toBeInTheDocument();
   });
 
+  it("explains how to read the diagram", () => {
+    render(<TopologyView />);
+    expect(screen.getByText(/How to read this/i)).toBeInTheDocument();
+    expect(screen.getByText(/Each column is one GPU/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/A dashed bracket is one PCIe domain/i),
+    ).toBeInTheDocument();
+  });
+
+  it("separates the network module from the PCIe boundary", () => {
+    // These are different kinds of grouping and conflating them is the
+    // easiest way to misread the diagram.
+    render(<TopologyView />);
+    expect(
+      screen.getByText(/A network module is physical packaging/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not a PCIe boundary/i)).toBeInTheDocument();
+  });
+
   it("offers trace endpoint pickers", () => {
     render(<TopologyView />);
     expect(screen.getByLabelText("Trace from")).toBeInTheDocument();

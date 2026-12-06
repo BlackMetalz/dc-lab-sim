@@ -74,39 +74,76 @@ const EDGE_STYLE: Record<InternalEdgeKind, { color: string; width: number }> = {
   upi: { color: "#e0b020", width: 2.4 },
 };
 
+/** A labelled boundary drawn behind the components it contains. */
+interface Group {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  style: "module" | "pcie";
+}
+
+interface Layout {
+  placed: Placed[];
+  groups: Group[];
+}
+
 /**
- * Lay the graph out as a chassis cross-section. Rows run top to bottom in the
- * order traffic leaves the CPU: sockets, PCIe switches, adapters, GPUs, then
- * the NVSwitch fabric the GPUs sit on.
+ * Lay the graph out as a chassis cross-section on a per-GPU column grid.
+ *
+ * Each GPU owns a column and its dedicated adapter sits directly above it.
+ * Two columns share a PCIe switch, which is centred over them and bracketed,
+ * so the PCIe domain -- what actually hangs off one switch -- is visible
+ * rather than implied by crossing lines. Four adapters are packaged as one
+ * network module, drawn as a band behind the adapter row.
  */
 function layout(
   topo: DGXInternalTopology,
   width: number,
   height: number,
-): Placed[] {
+): Layout {
   const placed: Placed[] = [];
+  const groups: Group[] = [];
   const pad = 24;
   const inner = width - pad * 2;
 
   const row = (frac: number) => pad + (height - pad * 2) * frac;
+
+  const byKind = (k: InternalNode["kind"]) =>
+    topo.nodes.filter((n) => n.kind === k);
+
+  const gpus = byKind("gpu");
+  const nics = byKind("hca").filter((n) => n.role === "compute-fabric");
+  const switches = byKind("pcie-switch");
+  const cols = Math.max(gpus.length, 1);
+
+  const colGap = 10;
+  const colW = (inner - colGap * (cols - 1)) / cols;
+  const colX = (i: number) => pad + i * (colW + colGap);
+  const spanX = (from: number) => colX(from);
+  const spanW = (from: number, to: number) => colX(to) + colW - colX(from);
 
   const spread = (count: number, i: number, boxW: number) => {
     const gap = (inner - count * boxW) / (count + 1);
     return pad + gap + i * (boxW + gap);
   };
 
-  const byKind = (k: InternalNode["kind"]) =>
-    topo.nodes.filter((n) => n.kind === k);
-
-  // CPU sockets
+  // --- CPU sockets -------------------------------------------------------
   const cpus = byKind("cpu-socket");
   cpus.forEach((n, i) => {
     const w = Math.min(190, inner / 3.2);
-    placed.push({ ...n, w, h: 44, x: spread(cpus.length, i, w), y: row(0.02) });
+    placed.push({
+      ...n,
+      w,
+      h: 42,
+      x: spread(cpus.length, i, w),
+      y: row(0.015),
+    });
   });
 
-  // Service devices (storage/management adapters, NVMe, BMC) on a shelf
-  // directly under the sockets they hang off.
+  // --- Service shelf: storage/management adapters, NVMe, BMC -------------
   const service = [
     ...byKind("hca").filter((n) => n.role !== "compute-fabric"),
     ...byKind("nvme"),
@@ -117,54 +154,78 @@ function layout(
     placed.push({
       ...n,
       w,
-      h: 28,
+      h: 26,
       x: spread(service.length, i, w),
-      y: row(0.17),
+      y: row(0.155),
     });
   });
 
-  // PCIe switches
-  const switches = byKind("pcie-switch");
-  switches.forEach((n, i) => {
-    const w = Math.min(150, inner / 5);
+  // --- Network modules: four adapters each, one per CPU socket -----------
+  const perModule = 4;
+  const moduleCount = Math.ceil(nics.length / perModule);
+  for (let m = 0; m < moduleCount; m++) {
+    const from = m * perModule;
+    const to = Math.min(from + perModule - 1, cols - 1);
+    groups.push({
+      id: `module-${m}`,
+      x: spanX(from) - 8,
+      y: row(0.44),
+      w: spanW(from, to) + 16,
+      h: row(0.6) - row(0.44),
+      label: `NETWORK MODULE ${m} - ${to - from + 1}x ConnectX-7 - CPU ${m}`,
+      style: "module",
+    });
+  }
+
+  // --- PCIe domains: one switch, two GPUs, two adapters ------------------
+  const gpusPerSwitch = switches.length > 0 ? cols / switches.length : cols;
+  switches.forEach((n, k) => {
+    const from = Math.round(k * gpusPerSwitch);
+    const to = Math.round((k + 1) * gpusPerSwitch) - 1;
+    groups.push({
+      id: `pcie-domain-${k}`,
+      x: spanX(from) - 4,
+      y: row(0.3),
+      w: spanW(from, to) + 8,
+      h: row(0.79) - row(0.3),
+      label: "",
+      style: "pcie",
+    });
+
+    const w = Math.min(spanW(from, to) - 24, 160);
     placed.push({
       ...n,
       w,
-      h: 36,
-      x: spread(switches.length, i, w),
-      y: row(0.36),
+      h: 32,
+      x: spanX(from) + (spanW(from, to) - w) / 2,
+      y: row(0.33),
     });
   });
 
-  // Compute-fabric adapters, one per GPU, in GPU order so each sits above
-  // the GPU it serves.
-  const nics = byKind("hca").filter((n) => n.role === "compute-fabric");
+  // --- Adapters, one per GPU column --------------------------------------
   nics.forEach((n, i) => {
-    const w = Math.min(92, inner / 9);
-    placed.push({ ...n, w, h: 30, x: spread(nics.length, i, w), y: row(0.53) });
+    placed.push({ ...n, w: colW, h: 28, x: colX(i), y: row(0.5) });
   });
 
-  // GPUs
-  const gpus = byKind("gpu");
+  // --- GPUs ---------------------------------------------------------------
   gpus.forEach((n, i) => {
-    const w = Math.min(92, inner / 9);
-    placed.push({ ...n, w, h: 44, x: spread(gpus.length, i, w), y: row(0.7) });
+    placed.push({ ...n, w: colW, h: 42, x: colX(i), y: row(0.66) });
   });
 
-  // NVSwitch fabric
+  // --- NVSwitch fabric ----------------------------------------------------
   const nvsw = byKind("nvswitch");
   nvsw.forEach((n, i) => {
     const w = Math.min(150, inner / 5);
     placed.push({
       ...n,
       w,
-      h: 34,
+      h: 32,
       x: spread(nvsw.length, i, w),
       y: row(0.89),
     });
   });
 
-  return placed;
+  return { placed, groups };
 }
 
 const shortLabel = (n: InternalNode): string => {
@@ -200,7 +261,7 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
   const pathEdges = pathEdgeIds?.length ? pathEdgeIds : EMPTY_IDS;
   const pathNodes = pathNodeIds?.length ? pathNodeIds : EMPTY_IDS;
 
-  const placed = useMemo(
+  const { placed, groups: boundaries } = useMemo(
     () => layout(topology, width, height),
     [topology, width, height],
   );
@@ -222,22 +283,20 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
       return highlights.length > 0 && !highlights.includes(id);
     };
 
-    // --- zone bands -----------------------------------------------------
+    // --- chassis trays ---------------------------------------------------
     const bands = svg.append("g").attr("class", "zones");
-    const zoneRows: Array<[string, number, number]> = [
-      ["CPU tray", 0.0, 0.3],
-      ["PCIe switch layer", 0.3, 0.48],
-      ["Network modules", 0.48, 0.64],
-      ["GPU tray (HGX baseboard)", 0.64, 1.0],
+    const trays: Array<[string, number, number]> = [
+      ["CPU TRAY", 0.0, 0.26],
+      ["GPU TRAY (HGX BASEBOARD)", 0.62, 1.0],
     ];
-    zoneRows.forEach(([name, from, to], i) => {
+    trays.forEach(([name, from, to]) => {
       bands
         .append("rect")
         .attr("x", 4)
         .attr("y", 24 + (height - 48) * from)
         .attr("width", Math.max(width - 8, 0))
         .attr("height", Math.max((height - 48) * (to - from), 0))
-        .attr("fill", i % 2 === 0 ? "#0d1117" : "#11161f")
+        .attr("fill", "#0d1117")
         .attr("stroke", "#1f2733")
         .attr("rx", 6);
       bands
@@ -247,8 +306,50 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
         .attr("fill", "#52606d")
         .attr("font-size", 10)
         .attr("font-family", "JetBrains Mono, monospace")
-        .text(name.toUpperCase());
+        .text(name);
     });
+
+    // --- groupings -------------------------------------------------------
+    // A PCIe domain is everything hanging off one switch; a network module is
+    // NVIDIA's physical packaging of four adapters. They are different kinds
+    // of boundary, so they are drawn differently and both are labelled.
+    const groupLayer = svg.append("g").attr("class", "groups");
+    boundaries.forEach((g) => {
+      groupLayer
+        .append("rect")
+        .attr("x", g.x)
+        .attr("y", g.y)
+        .attr("width", Math.max(g.w, 0))
+        .attr("height", Math.max(g.h, 0))
+        .attr("rx", 6)
+        .attr("fill", g.style === "module" ? "#12202a" : "none")
+        .attr("stroke", g.style === "module" ? "#1d4752" : "#2f3b4d")
+        .attr("stroke-dasharray", g.style === "pcie" ? "3 4" : null)
+        .attr("stroke-width", 1);
+      if (g.label) {
+        groupLayer
+          .append("text")
+          .attr("x", g.x + 6)
+          .attr("y", g.y + 12)
+          .attr("fill", "#4e7d8c")
+          .attr("font-size", 8.5)
+          .attr("font-family", "JetBrains Mono, monospace")
+          .text(g.label);
+      }
+    });
+
+    // Label one PCIe domain so the dashed brackets read as what they are.
+    const firstDomain = boundaries.find((g) => g.style === "pcie");
+    if (firstDomain) {
+      groupLayer
+        .append("text")
+        .attr("x", firstDomain.x + 4)
+        .attr("y", firstDomain.y - 4)
+        .attr("fill", "#6b7a99")
+        .attr("font-size", 8.5)
+        .attr("font-family", "JetBrains Mono, monospace")
+        .text("PCIe DOMAIN - 2 GPUs + 2 adapters per switch");
+    }
 
     // --- edges ----------------------------------------------------------
     const edgeLayer = svg.append("g").attr("class", "edges");
@@ -380,6 +481,7 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
     layers,
     pathEdges,
     pathNodes,
+    boundaries,
     reducedMotion,
   ]);
 

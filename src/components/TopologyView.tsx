@@ -280,6 +280,40 @@ export const TopologyView: React.FC = () => {
                   .filter((id): id is string => Boolean(id))}
                 pathNodeIds={trace?.hops.map((h) => h.node.id)}
               />
+              <div className="border-t border-gray-800 px-3 py-2.5">
+                <h4 className="text-[11px] font-semibold text-gray-300 mb-1.5">
+                  How to read this
+                </h4>
+                <ul className="text-[11px] text-gray-500 space-y-1 leading-relaxed">
+                  <li>
+                    <span className="text-gray-300">
+                      Each column is one GPU.
+                    </span>{" "}
+                    The adapter directly above a GPU is the one dedicated to it
+                    - that one-to-one pairing is what makes the east-west fabric
+                    rail-optimised.
+                  </li>
+                  <li>
+                    <span className="text-gray-300">
+                      A dashed bracket is one PCIe domain.
+                    </span>{" "}
+                    Two GPUs and their two adapters hang off a shared PCIe
+                    switch, which is why a GPU reaches its own adapter as PXB
+                    but anything further as PHB or SYS.
+                  </li>
+                  <li>
+                    <span className="text-gray-300">
+                      A network module is physical packaging,
+                    </span>{" "}
+                    not a PCIe boundary: NVIDIA consolidates four ConnectX-7
+                    cards into one module on an interposer board that reaches
+                    the CPUs at one end and the GPU tray at the other. Each
+                    module serves one CPU socket, so the module split is also
+                    the NUMA split.
+                  </li>
+                </ul>
+              </div>
+
               <div
                 className="border-t border-gray-800 p-3 space-y-3"
                 data-tour="topology-trace"
