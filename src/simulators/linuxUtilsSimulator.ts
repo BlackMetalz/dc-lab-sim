@@ -6,6 +6,38 @@ import type {
 } from "@/types/commands";
 import { BaseSimulator } from "./BaseSimulator";
 import {
+  MANAGEMENT_NETWORKS,
+  broadcastAddress,
+  buildNodeInterfaces,
+  inBandInterface,
+  networkAddress,
+  prefixFromNetmask,
+} from "@/data/clusterNetworks";
+import type { NodeNetworkInterface } from "@/types/hardware";
+
+/**
+ * What `ip addr` prints for bond0, built from the node's own in-band
+ * address. This used to be a literal 192.168.1.10/24 that matched no other
+ * part of the simulator.
+ */
+function bondLines(inBand: NodeNetworkInterface): string {
+  const prefix = prefixFromNetmask(inBand.netmask);
+  const brd = broadcastAddress(inBand.ipAddress, inBand.netmask);
+  return `6: bond0: <BROADCAST,MULTICAST,MASTER,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether ${inBand.macAddress} brd ff:ff:ff:ff:ff:ff
+    inet ${inBand.ipAddress}/${prefix} brd ${brd} scope global bond0
+       valid_lft forever preferred_lft forever`;
+}
+
+/** The in-band interface of node 0, for when no node is resolvable. */
+function defaultInBandInterface(): NodeNetworkInterface {
+  const fallback = buildNodeInterfaces(0).find(
+    (i) => i.network === MANAGEMENT_NETWORKS.inBand.name,
+  );
+  if (!fallback) throw new Error("in-band network is not defined");
+  return fallback;
+}
+import {
   SIMULATED_DIRECTORIES,
   type DirectoryEntry,
 } from "@/data/simulatedFilesystem";
@@ -923,7 +955,12 @@ VLAN_ID         0 0 (rw)`;
     const subcommand = parsed.subcommands[0] || "addr";
     const action = parsed.subcommands[1] || "";
     const device = parsed.subcommands[2] || "";
-    const hostname = context.currentNode || "dgx-00";
+
+    // bond0 is the node's in-band management interface. Its address comes
+    // from the node rather than a literal here, so `ip addr` agrees with
+    // what cmsh lists and with what resolves a host by address.
+    const inBand =
+      inBandInterface(this.resolveNode(context)) ?? defaultInBandInterface();
 
     if (
       subcommand === "addr" ||
@@ -932,10 +969,10 @@ VLAN_ID         0 0 (rw)`;
     ) {
       if (action === "show" && device) {
         // Show specific interface
-        return this.handleIpAddrShow(device, hostname);
+        return this.handleIpAddrShow(device, inBand);
       }
       // Show all interfaces
-      return this.handleIpAddrAll(hostname);
+      return this.handleIpAddrAll(inBand);
     }
 
     if (subcommand === "link") {
@@ -946,14 +983,18 @@ VLAN_ID         0 0 (rw)`;
     }
 
     if (subcommand === "route" || subcommand === "r") {
-      return this.handleIpRoute();
+      return this.handleIpRoute(inBand);
     }
 
     // Default to addr
-    return this.handleIpAddrAll(hostname);
+    return this.handleIpAddrAll(inBand);
   }
 
-  private handleIpAddrShow(device: string, _hostname: string): CommandResult {
+  private handleIpAddrShow(
+    device: string,
+    inBand: NodeNetworkInterface,
+  ): CommandResult {
+    const bond = bondLines(inBand);
     const interfaces: Record<string, string> = {
       ib0: `4: ib0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 4092 qdisc mq state UP group default qlen 256
     link/infiniband 80:00:00:02:fe:80:00:00:00:00:00:00:00:11:22:03:00:44:55:66 brd 00:ff:ff:ff:ff:12:40:1b:ff:ff:00:00:00:00:00:00:00:00:00:00
@@ -971,10 +1012,7 @@ VLAN_ID         0 0 (rw)`;
        valid_lft forever preferred_lft forever
     inet6 fe80::211:22ff:fe33:4455/64 scope link
        valid_lft forever preferred_lft forever`,
-      bond0: `6: bond0: <BROADCAST,MULTICAST,MASTER,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
-    link/ether 00:11:22:33:44:55 brd ff:ff:ff:ff:ff:ff
-    inet 192.168.1.10/24 brd 192.168.1.255 scope global bond0
-       valid_lft forever preferred_lft forever`,
+      bond0: bond,
       lo: `1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
     link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
     inet 127.0.0.1/8 scope host lo
@@ -994,7 +1032,8 @@ VLAN_ID         0 0 (rw)`;
     return this.createSuccess(output);
   }
 
-  private handleIpAddrAll(_hostname: string): CommandResult {
+  private handleIpAddrAll(inBand: NodeNetworkInterface): CommandResult {
+    const bond = bondLines(inBand);
     const output = `1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
     link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
     inet 127.0.0.1/8 scope host lo
@@ -1021,10 +1060,7 @@ VLAN_ID         0 0 (rw)`;
     link/infiniband 80:00:00:02:fe:80:00:00:00:00:00:00:00:11:22:03:00:44:55:67 brd 00:ff:ff:ff:ff:12:40:1b:ff:ff:00:00:00:00:00:00:00:00:00:00
     inet 10.0.2.1/24 brd 10.0.2.255 scope global ib1
        valid_lft forever preferred_lft forever
-6: bond0: <BROADCAST,MULTICAST,MASTER,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
-    link/ether 00:11:22:33:44:55 brd ff:ff:ff:ff:ff:ff
-    inet 192.168.1.10/24 brd 192.168.1.255 scope global bond0
-       valid_lft forever preferred_lft forever`;
+${bond}`;
 
     return this.createSuccess(output);
   }
@@ -1071,12 +1107,12 @@ VLAN_ID         0 0 (rw)`;
     return this.createSuccess(output);
   }
 
-  private handleIpRoute(): CommandResult {
+  private handleIpRoute(inBand: NodeNetworkInterface): CommandResult {
     const output = `default via 10.0.0.254 dev eth0 proto static
 10.0.0.0/24 dev eth0 proto kernel scope link src 10.0.0.1
 10.0.1.0/24 dev ib0 proto kernel scope link src 10.0.1.1
 10.0.2.0/24 dev ib1 proto kernel scope link src 10.0.2.1
-192.168.1.0/24 dev bond0 proto kernel scope link src 192.168.1.10`;
+${networkAddress(inBand.ipAddress, inBand.netmask)}/${prefixFromNetmask(inBand.netmask)} dev bond0 proto kernel scope link src ${inBand.ipAddress}`;
 
     return this.createSuccess(output);
   }

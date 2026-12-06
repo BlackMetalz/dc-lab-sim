@@ -5,6 +5,33 @@ import type {
   SimulatorMetadata,
 } from "@/types/commands";
 import { BaseSimulator } from "./BaseSimulator";
+import {
+  MANAGEMENT_NETWORKS,
+  headNodeAddress,
+  inBandInterface,
+  nodeAddress,
+} from "@/data/clusterNetworks";
+import type { DGXNode } from "@/types/hardware";
+
+/**
+ * A node's in-band address as cmsh should report it. BCM manages the
+ * internal network, so this is the node's own address on it rather than one
+ * computed here -- that is what lets `cmsh` agree with `ip addr` and with
+ * anything that resolves a host by address.
+ */
+function inBandAddress(node: DGXNode, index: number): string {
+  return (
+    inBandInterface(node)?.ipAddress ??
+    nodeAddress(MANAGEMENT_NETWORKS.inBand, index)
+  );
+}
+
+function inBandMac(node: DGXNode, index: number): string {
+  return (
+    inBandInterface(node)?.macAddress ??
+    MANAGEMENT_NETWORKS.inBand.macFor(index)
+  ).toUpperCase();
+}
 
 /**
  * cmsh Mode State
@@ -211,9 +238,9 @@ export class CmshSimulator extends BaseSimulator {
     if (this.state.currentMode === "device" || !this.state.currentMode) {
       if (jsonFlag) {
         // JSON output per spec Section 3.2
-        const jsonData = nodes.map((node) => ({
+        const jsonData = nodes.map((node, idx) => ({
           "Hostname (key)": node.hostname,
-          IPAddress: `10.141.0.${parseInt(node.id.split("-")[1] || "1") + 1}`,
+          IPAddress: inBandAddress(node, idx),
           Category: `dgx-${node.systemType.toLowerCase()}`,
         }));
         return JSON.stringify(jsonData, null, 2);
@@ -223,15 +250,17 @@ export class CmshSimulator extends BaseSimulator {
       let output =
         "Name (key)          | Network      | IP            | Mac                | Category\n";
 
+      const inBand = MANAGEMENT_NETWORKS.inBand;
+
       // Add headnode
-      output += `dgx-headnode        | internalnet  | 10.141.0.1    | FA:16:3E:C4:28:1C  | headnode\n`;
+      output += `dgx-headnode        | ${inBand.name.padEnd(12)} | ${headNodeAddress(inBand).padEnd(13)} | ${inBand.macFor(0).toUpperCase()}  | headnode\n`;
 
       // Add compute nodes
       nodes.forEach((node, idx) => {
-        const ip = `10.141.0.${idx + 2}`;
-        const mac = `FA:16:3E:C4:28:${(0x1d + idx).toString(16).toUpperCase()}`;
+        const ip = inBandAddress(node, idx);
+        const mac = inBandMac(node, idx);
         const category = `dgx-${node.systemType.toLowerCase()}`;
-        output += `${node.hostname.padEnd(19)} | internalnet  | ${ip.padEnd(13)} | ${mac}  | ${category}\n`;
+        output += `${node.hostname.padEnd(19)} | ${inBand.name.padEnd(12)} | ${ip.padEnd(13)} | ${mac}  | ${category}\n`;
       });
 
       return output;
@@ -298,7 +327,7 @@ export class CmshSimulator extends BaseSimulator {
           "------------------------------- ----------------------------------------\n";
         output += `Hostname                        ${node.hostname}\n`;
         output += `Category                        dgx-${node.systemType.toLowerCase()}\n`;
-        output += `IP                              10.141.0.${parseInt(node.id.split("-")[1] || "1") + 1}\n`;
+        output += `IP                              ${inBandAddress(node, nodes.indexOf(node))}\n`;
         output += `Status                          ${node.healthStatus === "OK" ? "UP" : "DOWN"}\n`;
         output += `GPU Count                       ${node.gpus.length}\n`;
         return output;

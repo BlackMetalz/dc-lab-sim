@@ -15,6 +15,11 @@ import {
   type SystemType,
   type HardwareSpec,
 } from "@/data/hardwareSpecs";
+import {
+  MANAGEMENT_NETWORKS,
+  buildNodeInterfaces,
+  nodeAddress,
+} from "@/data/clusterNetworks";
 
 const GPU_TYPE_MAP: Record<SystemType, GPUType> = {
   "DGX-A100": "A100-80GB",
@@ -322,10 +327,16 @@ function createBMCSensors(): BMCSensor[] {
   ];
 }
 
+/**
+ * The BMC's address comes from the out-of-band network definition rather
+ * than a literal here, so `ipmitool lan print` and anything that resolves a
+ * BMC by address cannot disagree with the node's own interface list.
+ */
 function createBMC(nodeId: number): BMC {
+  const oob = MANAGEMENT_NETWORKS.oob;
   return {
-    ipAddress: `192.168.0.${100 + nodeId}`,
-    macAddress: `b8:ce:f6:${nodeId.toString(16).padStart(2, "0")}:00:01`,
+    ipAddress: nodeAddress(oob, nodeId),
+    macAddress: oob.macFor(nodeId),
     firmwareVersion: "3.47.00",
     manufacturer: "NVIDIA",
     sensors: createBMCSensors(),
@@ -365,6 +376,7 @@ export function createDGXNode(
       createInfiniBandHCA(i, specs, id),
     ),
     bmc: createBMC(id),
+    networkInterfaces: buildNodeInterfaces(id),
     cpuModel: `${cpu.model} ${cpu.coresPerSocket}-Core Processor`,
     cpuCount: cpu.sockets * cpu.coresPerSocket,
     ramTotal: specs.system.systemMemoryGB,

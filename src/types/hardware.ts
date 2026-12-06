@@ -149,6 +149,26 @@ export interface BMCSensor {
   upperWarning?: number;
 }
 
+/** Which management plane an interface sits on. */
+export type ManagementPlane = "in-band" | "out-of-band";
+
+/**
+ * A node's address on one of the cluster's management networks. The two
+ * planes are deliberately separate: in-band carries everything a user and
+ * the cluster manager need, out-of-band carries only BMC traffic.
+ */
+export interface NodeNetworkInterface {
+  /** The network's name as Base Command Manager lists it. */
+  network: string;
+  plane: ManagementPlane;
+  /** The interface as the OS or the BMC names it, e.g. "bond0". */
+  name: string;
+  ipAddress: string;
+  netmask: string;
+  gateway: string;
+  macAddress: string;
+}
+
 export interface BMC {
   ipAddress: string;
   macAddress: string;
@@ -166,6 +186,12 @@ export interface DGXNode {
   dpus: BlueFieldDPU[];
   hcas: InfiniBandHCA[];
   bmc: BMC;
+  /**
+   * Addresses on the cluster's management networks. Optional because a
+   * cluster imported from an older JSON file will not carry them; read it
+   * through the helpers in `@/data/clusterNetworks`, which fall back.
+   */
+  networkInterfaces?: NodeNetworkInterface[];
   cpuModel: string;
   cpuCount: number;
   ramTotal: number; // GB

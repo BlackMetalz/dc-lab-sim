@@ -133,6 +133,42 @@ export function validateClusterConfig(data: unknown): ValidationResult {
           `nodes[${index}].gpus is missing or invalid (must be an array)`,
         );
       }
+
+      // Optional: a cluster exported before management addressing existed
+      // has none, and the helpers in clusterNetworks fall back. If it is
+      // there it has to be usable, because the tools print it verbatim.
+      if (nodeRecord.networkInterfaces !== undefined) {
+        if (!Array.isArray(nodeRecord.networkInterfaces)) {
+          errors.push(`nodes[${index}].networkInterfaces must be an array`);
+        } else {
+          nodeRecord.networkInterfaces.forEach((iface: unknown, i: number) => {
+            if (
+              iface === null ||
+              typeof iface !== "object" ||
+              Array.isArray(iface)
+            ) {
+              errors.push(
+                `nodes[${index}].networkInterfaces[${i}] must be an object`,
+              );
+              return;
+            }
+            const ifaceRecord = iface as Record<string, unknown>;
+            if (!isNonEmptyString(ifaceRecord.ipAddress)) {
+              errors.push(
+                `nodes[${index}].networkInterfaces[${i}].ipAddress is missing or invalid`,
+              );
+            }
+            if (
+              ifaceRecord.plane !== "in-band" &&
+              ifaceRecord.plane !== "out-of-band"
+            ) {
+              errors.push(
+                `nodes[${index}].networkInterfaces[${i}].plane must be "in-band" or "out-of-band"`,
+              );
+            }
+          });
+        }
+      }
     });
   }
 

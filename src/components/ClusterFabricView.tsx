@@ -22,6 +22,7 @@ import {
   type ClusterTopology,
   type FabricNetworkId,
 } from "@/data/clusterTopology";
+import type { NodeNetworkInterface } from "@/types/hardware";
 
 const KIND_LABEL: Record<string, string> = {
   dgx: "DGX node",
@@ -59,6 +60,17 @@ function traceGroups(
 
 export const ClusterFabricView: React.FC = () => {
   const cluster = useSimulationStore((s) => s.cluster);
+
+  /**
+   * A DGX node's management addresses. They live on the node rather than
+   * being derived here, which is what lets the diagram, cmsh and ipmitool
+   * agree on which host answers to an address.
+   */
+  const addressesFor = (component: ClusterComponent): NodeNetworkInterface[] =>
+    component.kind === "dgx"
+      ? (cluster.nodes.find((n) => n.id === component.id)?.networkInterfaces ??
+        [])
+      : [];
 
   const topology = useMemo(() => buildClusterTopology(cluster), [cluster]);
 
@@ -384,6 +396,20 @@ export const ClusterFabricView: React.FC = () => {
                         </dd>
                       </>
                     )}
+                  </dl>
+                )}
+
+                {addressesFor(selected).length > 0 && (
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[11px]">
+                    {addressesFor(selected).map((i) => (
+                      <React.Fragment key={i.plane}>
+                        <dt className="text-gray-600">{i.network}</dt>
+                        <dd className="text-gray-300 font-mono">
+                          {i.ipAddress}
+                          <span className="text-gray-600"> on {i.name}</span>
+                        </dd>
+                      </React.Fragment>
+                    ))}
                   </dl>
                 )}
 

@@ -558,6 +558,9 @@ describe("IpmitoolSimulator", () => {
       });
 
       it("reports when there is nothing to release", () => {
+        // The cluster has to exist for -H to resolve to a BMC on it.
+        mockNode({});
+
         const result = run(`${OOB} sol deactivate`) as CommandResult;
 
         expect(result.exitCode).not.toBe(0);

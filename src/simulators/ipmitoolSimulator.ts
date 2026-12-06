@@ -5,6 +5,11 @@ import {
   BaseSimulator,
   type SimulatorMetadata,
 } from "@/simulators/BaseSimulator";
+import {
+  MANAGEMENT_NETWORKS,
+  nodeByAddressOnPlane,
+  oobInterface,
+} from "@/data/clusterNetworks";
 import { applyRemediation } from "@/utils/remediationEngine";
 
 /** ipmitool's own `print_sol_usage()`, reproduced as the tool prints it. */
@@ -360,6 +365,26 @@ export class IpmitoolSimulator extends BaseSimulator {
     // against the BMC they point at, and says so rather than offering help.
     if (!subcommand) {
       return this.createError(`No command provided!\n\n${this.commandList()}`);
+    }
+
+    // -H names the BMC to talk to. Out of band, that address is the only
+    // thing selecting a machine, so resolving it here means every
+    // subcommand below runs against the host the user actually addressed
+    // instead of silently against the one they are logged into.
+    const host = this.getFlagString(parsed, ["H", "hostname"], "");
+    if (host) {
+      const target = nodeByAddressOnPlane(
+        this.resolveAllNodes(context),
+        host,
+        "out-of-band",
+      );
+      if (!target) {
+        return this.createError(
+          `Error: Unable to establish IPMI v2 / RMCP+ session to ${host}\n` +
+            `No BMC on this cluster answers to that address.`,
+        );
+      }
+      context = { ...context, currentNode: target.id };
     }
 
     // Route to command handler
@@ -770,6 +795,11 @@ export class IpmitoolSimulator extends BaseSimulator {
       return this.createError("Error: Unable to determine current node");
     }
 
+    // The BMC's own view of the out-of-band network, taken from the node
+    // rather than from literals here, so it matches what cmsh reports and
+    // what the cluster diagram draws.
+    const oob = oobInterface(node);
+
     const subsubcommand = args[1];
 
     if (subsubcommand === "print") {
@@ -783,12 +813,12 @@ export class IpmitoolSimulator extends BaseSimulator {
         `                        : OEM      : MD2 MD5 PASSWORD\n` +
         `IP Address Source       : Static Address\n` +
         `IP Address              : ${node.bmc.ipAddress}\n` +
-        `Subnet Mask             : 255.255.255.0\n` +
+        `Subnet Mask             : ${oob?.netmask ?? MANAGEMENT_NETWORKS.oob.netmask}\n` +
         `MAC Address             : ${node.bmc.macAddress}\n` +
         `SNMP Community String   : public\n` +
         `IP Header               : TTL=0x40 Flags=0x40 Precedence=0x00 TOS=0x10\n` +
         `BMC ARP Control         : ARP Responses Enabled, Gratuitous ARP Disabled\n` +
-        `Default Gateway IP      : 192.168.0.1\n` +
+        `Default Gateway IP      : ${oob?.gateway ?? MANAGEMENT_NETWORKS.oob.gateway}\n` +
         `802.1q VLAN ID          : Disabled\n` +
         `802.1q VLAN Priority    : 0\n` +
         `RMCP+ Cipher Suites     : 0,1,2,3,6,7,8,11,12\n` +
