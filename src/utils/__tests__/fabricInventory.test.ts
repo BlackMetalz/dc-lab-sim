@@ -145,7 +145,18 @@ describe("fabricInventory", () => {
 
     it("still finds switches when there is no local node", () => {
       expect(resolveFabricLid(nodes, undefined, 10)?.kind).toBe("switch");
-      expect(resolveFabricLid(nodes, undefined, 101)).toBeUndefined();
+    });
+
+    it("resolves a host port with no local node, since LIDs are subnet-wide", () => {
+      // A LID identifies a port within the subnet. Which host is asking does
+      // not change which port answers.
+      const target = resolveFabricLid(nodes, undefined, 101);
+      expect(target?.kind).toBe("hca");
+    });
+
+    it("names the host a resolved port belongs to", () => {
+      const target = resolveFabricLid(nodes, nodes[0], 101);
+      expect(target?.kind === "hca" && target.node.id).toBe(nodes[0].id);
     });
   });
 
@@ -160,11 +171,13 @@ describe("fabricInventory", () => {
       expect(text).toContain("ibswitches");
     });
 
-    it("omits the HCA line when no node is current", () => {
+    it("still lists host LIDs when no node is current", () => {
+      // They exist in the subnet whether or not a host is asking.
       const text = describeFabricLids([node(8)], undefined);
 
       expect(text).toContain("10-13");
-      expect(text).not.toContain("HCA ports");
+      expect(text).toContain("101-108");
+      expect(text).toContain("HCA ports on 1 host");
     });
   });
 

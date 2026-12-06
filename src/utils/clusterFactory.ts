@@ -153,19 +153,41 @@ function createBlueFieldDPU(id: number, systemType: SystemType): BlueFieldDPU {
   };
 }
 
+/**
+ * Lowest LID handed to a host port. Switch LIDs live below this, at 10-13
+ * for spines and 20 upwards for leaves (see `fabricInventory`), so the two
+ * ranges never collide.
+ */
+const HOST_LID_BASE = 100;
+
+/** Mellanox OUI, the prefix of every ConnectX port GUID. */
+const HCA_GUID_PREFIX = 0x0002c903;
+
+/**
+ * A LID identifies a port within an InfiniBand subnet, so it has to be
+ * unique across the whole cluster, not just within a node. Numbering by node
+ * and HCA index is what lets a tool resolve a LID back to a specific port on
+ * a specific host -- which is the whole premise of addressing anything in
+ * band, and of tracing a route between two nodes.
+ */
 function createInfiniBandPort(
   portNum: number,
   specs: HardwareSpec,
+  nodeId: number,
+  hcaIndex: number,
 ): InfiniBandPort {
+  const portIndex = nodeId * specs.network.hcaCount + hcaIndex;
   return {
     portNumber: portNum,
     state: "Active",
     physicalState: "LinkUp",
     rate: specs.network.portRateGbs as 100 | 200 | 400 | 800,
-    lid: 100 + portNum,
-    guid: `0x${Math.floor(Math.random() * 0xffffffffffff)
+    lid: HOST_LID_BASE + portIndex,
+    // Derived rather than random, so the same cluster reloads with the same
+    // GUIDs and a GUID printed by one tool is the one another tool accepts.
+    guid: `0x${HCA_GUID_PREFIX.toString(16).padStart(8, "0")}${portIndex
       .toString(16)
-      .padStart(12, "0")}`,
+      .padStart(6, "0")}${portNum.toString(16).padStart(2, "0")}`,
     linkLayer: "InfiniBand",
     errors: {
       symbolErrors: 0,
@@ -177,7 +199,11 @@ function createInfiniBandPort(
   };
 }
 
-function createInfiniBandHCA(id: number, specs: HardwareSpec): InfiniBandHCA {
+function createInfiniBandHCA(
+  id: number,
+  specs: HardwareSpec,
+  nodeId: number,
+): InfiniBandHCA {
   const hcaDeviceIds: Record<string, string> = {
     "ConnectX-6": "mt4123",
     "ConnectX-7": "mt4129",
@@ -197,7 +223,7 @@ function createInfiniBandHCA(id: number, specs: HardwareSpec): InfiniBandHCA {
           : specs.network.hcaModel === "ConnectX-7"
             ? "28.39.1002"
             : "20.35.1012",
-    ports: [createInfiniBandPort(1, specs)],
+    ports: [createInfiniBandPort(1, specs, nodeId, id)],
   };
 }
 
@@ -336,7 +362,7 @@ export function createDGXNode(
       createBlueFieldDPU(i, systemType),
     ),
     hcas: Array.from({ length: specs.network.hcaCount }, (_, i) =>
-      createInfiniBandHCA(i, specs),
+      createInfiniBandHCA(i, specs, id),
     ),
     bmc: createBMC(id),
     cpuModel: `${cpu.model} ${cpu.coresPerSocket}-Core Processor`,

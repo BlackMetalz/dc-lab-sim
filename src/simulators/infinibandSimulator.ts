@@ -4,7 +4,22 @@ import {
   BaseSimulator,
   type SimulatorMetadata,
 } from "@/simulators/BaseSimulator";
-import { buildFabricSwitches, getSwitchModel } from "@/utils/fabricInventory";
+import {
+  buildFabricSwitches,
+  describeFabricLids,
+  getSwitchModel,
+  resolveFabricLid,
+  type FabricTarget,
+} from "@/utils/fabricInventory";
+import {
+  buildClusterTopology,
+  isSwitch,
+  pathBetween,
+  railPath,
+  type ClusterComponent,
+  type ClusterTopology,
+} from "@/data/clusterTopology";
+import type { DGXNode } from "@/types/hardware";
 
 /**
  * Maps InfiniBand link rate (Gb/s) to the correct standard name.
@@ -744,7 +759,56 @@ Options:
   }
 
   /**
-   * ibtracert - Trace the InfiniBand route between two endpoints
+   * Resolve an ibtracert argument to something in the fabric. Real ibtracert
+   * takes a LID or, with -G, a GUID; both are accepted here without the flag
+   * because the two are unambiguous from their shape.
+   */
+  private resolveTraceEndpoint(
+    nodes: DGXNode[],
+    localNode: DGXNode,
+    arg: string,
+  ): FabricTarget | undefined {
+    const text = arg.trim();
+    if (/^0x[0-9a-f]+$/i.test(text)) {
+      for (const node of nodes) {
+        for (const hca of node.hcas ?? []) {
+          const port = hca.ports.find(
+            (p) => p.guid.toLowerCase() === text.toLowerCase(),
+          );
+          if (port) return { kind: "hca", hca, port, node };
+        }
+      }
+      const sw = buildFabricSwitches(nodes).find(
+        (candidate) => candidate.guid.toLowerCase() === text.toLowerCase(),
+      );
+      return sw ? { kind: "switch", sw } : undefined;
+    }
+
+    const lid = Number.parseInt(text, 10);
+    if (!Number.isFinite(lid)) return undefined;
+    return resolveFabricLid(nodes, localNode, lid);
+  }
+
+  /** The id a resolved endpoint has in the cluster graph. */
+  private graphIdFor(
+    topo: ClusterTopology,
+    target: FabricTarget,
+  ): string | undefined {
+    if (target.kind === "switch") {
+      return topo.components
+        .filter(isSwitch)
+        .find((c) => c.lid === target.sw.lid)?.id;
+    }
+    return topo.components.find((c) => c.id === target.node.id)?.id;
+  }
+
+  /**
+   * ibtracert - Trace the InfiniBand route between two endpoints.
+   *
+   * The route comes from the cluster graph rather than a fixed string, so
+   * the hops, their LIDs and the hop count all follow the fabric the rest of
+   * the tools report. Two ports on the same rail never reach the spine
+   * layer; two on different rails always do.
    */
   executeIbtracert(
     parsed: ParsedCommand,
@@ -765,22 +829,102 @@ Options:
     }
 
     const nodes = this.resolveAllNodes(context);
-    const portRate = nodes[0]?.hcas?.[0]?.ports?.[0]?.rate || 400;
-    const switchModel = getSwitchModel(portRate);
+    // Read rawArgs rather than positionalArgs: the parser routes anything
+    // non-numeric to subcommands, and a GUID is non-numeric.
+    const args = parsed.rawArgs.filter((a) => !a.startsWith("-"));
+    const srcArg = args[0] || String(node.hcas[0].ports[0].lid);
+    const destArg = args[1];
 
-    const srcLid =
-      parsed.positionalArgs[0] || String(node.hcas[0].ports[0].lid);
-    const destLid = parsed.positionalArgs[1] || "1";
-    const srcGuid = node.hcas[0].ports[0].guid;
+    if (!destArg) {
+      return this.createError(
+        `Usage: ibtracert [options] <src-lid|guid> <dest-lid|guid>\n\n${describeFabricLids(
+          nodes,
+          node,
+        )}`,
+      );
+    }
 
-    let output = `From ${srcGuid} lid ${srcLid} to lid ${destLid}:\n`;
+    const src = this.resolveTraceEndpoint(nodes, node, srcArg);
+    const dest = this.resolveTraceEndpoint(nodes, node, destArg);
+    for (const [label, arg, target] of [
+      ["source", srcArg, src],
+      ["destination", destArg, dest],
+    ] as const) {
+      if (!target) {
+        return this.createError(
+          `ibtracert: iberror: failed to resolve ${label} ${arg}\n\n${describeFabricLids(
+            nodes,
+            node,
+          )}`,
+        );
+      }
+    }
+    if (!src || !dest) return this.createError("ibtracert: iberror: failed");
+
+    const topo = buildClusterTopology(this.resolveCluster(context));
+    const srcId = this.graphIdFor(topo, src);
+    const destId = this.graphIdFor(topo, dest);
+    if (!srcId || !destId) {
+      return this.createError(
+        "ibtracert: iberror: endpoint is not on the compute fabric",
+      );
+    }
+
+    // Two host ports trace rail by rail; anything involving a switch is a
+    // plain shortest route through the fabric.
+    const railOf = (target: FabricTarget) =>
+      target.kind === "hca"
+        ? target.node.hcas.findIndex((h) => h.id === target.hca.id)
+        : -1;
+    const path =
+      src.kind === "hca" && dest.kind === "hca"
+        ? railPath(topo, srcId, railOf(src), destId, railOf(dest))
+        : pathBetween(topo, srcId, destId, "compute");
+
+    if (!path || path.length === 0) {
+      return this.createError(
+        `ibtracert: iberror: no route from ${srcArg} to ${destArg} on the compute fabric`,
+      );
+    }
+
+    const describe = (target: FabricTarget): string => {
+      if (target.kind === "switch") {
+        return `switch {${target.sw.guid}} lid ${target.sw.lid}-${target.sw.lid} "${target.sw.name}"`;
+      }
+      const rail = railOf(target);
+      return `ca {${target.port.guid}} portnum ${target.port.portNumber} lid ${target.port.lid}-${target.port.lid} "${target.node.hostname} HCA-${rail}"`;
+    };
+
+    const byId = new Map<string, ClusterComponent>(
+      topo.components.map((c) => [c.id, c]),
+    );
+
+    let output = `From ${describe(src)}\n`;
+    // Intermediate hops are the switches between the two endpoints. Port
+    // numbers are derived, not published -- see the topology caveats.
+    path.slice(1, -1).forEach((id, i) => {
+      const hop = byId.get(id);
+      if (!hop || !isSwitch(hop)) return;
+      output += `[${i + 1}] -> switch port {${hop.guid}}[${hop.index + 1}] lid ${hop.lid}-${hop.lid} "${hop.label}"\n`;
+    });
+    output += `To ${describe(dest)}\n`;
     output += `\n`;
-    output += `[1] -> ${switchModel}/Rail-0 port 5 lid 20 (hop 1)\n`;
-    output += `[2] -> ${switchModel}/Spine-0 port 1 lid 10 (hop 2)\n`;
-    output += `[3] -> ${switchModel}/Rail-1 port 2 lid 21 (hop 3)\n`;
-    output += `[4] -> destination lid ${destLid} (hop 4)\n`;
-    output += `\n`;
-    output += `Route complete: 4 hops\n`;
+
+    const hops = path.length - 1;
+    if (hops === 0) {
+      output += `Source and destination are the same port.\n`;
+    } else {
+      output += `Route complete: ${hops} hop${hops === 1 ? "" : "s"}\n`;
+      const sameRail =
+        src.kind === "hca" &&
+        dest.kind === "hca" &&
+        railOf(src) === railOf(dest);
+      if (sameRail) {
+        output += `Both ports are on rail ${railOf(src)}, so the route stays on one leaf switch.\n`;
+      } else if (src.kind === "hca" && dest.kind === "hca") {
+        output += `Rail ${railOf(src)} to rail ${railOf(dest)}: the route crosses the spine layer.\n`;
+      }
+    }
 
     return this.createSuccess(output);
   }

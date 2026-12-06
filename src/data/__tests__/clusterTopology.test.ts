@@ -5,8 +5,10 @@ import {
   buildClusterTopology,
   componentsOnNetwork,
   isSwitch,
+  leafForRail,
   linksOnNetwork,
   pathBetween,
+  railPath,
   sharesRail,
   suCountForNodes,
   type ClusterSwitch,
@@ -372,5 +374,43 @@ describe("clusterTopology - graph integrity", () => {
     expect(empty.nodeCount).toBe(0);
     expect(empty.networks).toHaveLength(4);
     expect(empty.links.every((l) => l.from !== l.to)).toBe(true);
+  });
+});
+
+describe("clusterTopology - railPath", () => {
+  it("keeps a same-rail pair on one leaf, never touching a spine", () => {
+    const path = railPath(topo, "dgx-00", 2, "dgx-05", 2);
+    expect(path).toEqual(["dgx-00", "compute-leaf-2", "dgx-05"]);
+  });
+
+  it("sends a cross-rail pair up through a spine", () => {
+    const path = railPath(topo, "dgx-00", 0, "dgx-05", 3);
+    expect(path).toHaveLength(5);
+    expect(path?.[1]).toBe("compute-leaf-0");
+    expect(path?.[2]).toContain("spine");
+    expect(path?.[3]).toBe("compute-leaf-3");
+  });
+
+  it("is why hop count depends on the ports, not just the machines", () => {
+    // pathBetween says two machines are always two hops apart, because every
+    // node has a port on every leaf. A trace between named ports does not.
+    const machines = pathBetween(topo, "dgx-00", "dgx-05", "compute");
+    expect(machines).toHaveLength(3);
+    expect(railPath(topo, "dgx-00", 0, "dgx-05", 3)).toHaveLength(5);
+  });
+
+  it("returns a single entry for a port tracing to itself", () => {
+    expect(railPath(topo, "dgx-00", 1, "dgx-00", 1)).toEqual(["dgx-00"]);
+  });
+
+  it("returns null for a rail the fabric does not have", () => {
+    expect(railPath(topo, "dgx-00", 99, "dgx-01", 0)).toBeNull();
+  });
+
+  it("agrees with leafForRail", () => {
+    for (let rail = 0; rail < 8; rail++) {
+      expect(leafForRail(topo, "dgx-00", rail)).toBe(`compute-leaf-${rail}`);
+    }
+    expect(leafForRail(topo, "dgx-00", 99)).toBeNull();
   });
 });

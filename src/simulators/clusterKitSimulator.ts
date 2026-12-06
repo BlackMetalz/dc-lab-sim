@@ -1,6 +1,7 @@
 import { BaseSimulator } from "./BaseSimulator";
 import type { CommandResult, CommandContext } from "@/types/commands";
 import type { ParsedCommand } from "@/utils/commandParser";
+import { SU_SIZE } from "@/data/clusterTopology";
 import type {
   ClusterKitAssessment,
   ClusterKitCheckResult,
@@ -462,6 +463,13 @@ export class ClusterKitSimulator extends BaseSimulator {
     const isLatency = test.includes("lat");
     const unit = isLatency ? "usec" : "MB/s";
 
+    // On a rail-optimized fabric every node has a port on every leaf, so a
+    // pair inside one scalable unit is a single hop on its rail. Only a pair
+    // that spans two scalable units has to climb to the spine layer.
+    const suOf = new Map(
+      nodes.map((n, i) => [n.id, Math.floor(i / SU_SIZE)] as const),
+    );
+
     let out = `${test} (${unit})\n`;
     out += "".padEnd(10) + nodes.map((n) => n.id.padStart(10)).join("") + "\n";
 
@@ -472,12 +480,10 @@ export class ClusterKitSimulator extends BaseSimulator {
           out += "-".padStart(10);
           continue;
         }
-        // Same-rack pairs are one hop; anything else crosses a spine.
-        const sameLeaf =
-          Math.floor(row.gpus.length) === Math.floor(col.gpus.length);
+        const oneHop = suOf.get(row.id) === suOf.get(col.id);
         const value = isLatency
-          ? (sameLeaf ? 1.8 : 2.4) + (row.id < col.id ? 0 : 0.05)
-          : (sameLeaf ? 24100 : 23200) - (row.id < col.id ? 0 : 50);
+          ? (oneHop ? 1.8 : 2.4) + (row.id < col.id ? 0 : 0.05)
+          : (oneHop ? 24100 : 23200) - (row.id < col.id ? 0 : 50);
         out += (isLatency ? value.toFixed(2) : value.toFixed(0)).padStart(10);
       }
       out += "\n";

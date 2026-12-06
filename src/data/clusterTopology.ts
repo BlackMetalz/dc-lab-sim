@@ -599,6 +599,64 @@ export function pathBetween(
   return null;
 }
 
+/** The compute-fabric leaf a node's rail lands on, or null if it has none. */
+export function leafForRail(
+  topo: ClusterTopology,
+  nodeId: string,
+  rail: number,
+): string | null {
+  const link = linksOnNetwork(topo, "compute").find(
+    (l) => l.rail === rail && (l.from === nodeId || l.to === nodeId),
+  );
+  if (!link) return null;
+  return link.from === nodeId ? link.to : link.from;
+}
+
+/**
+ * The route two specific host ports take across the compute fabric.
+ *
+ * `pathBetween` answers "can these two machines reach each other", and on a
+ * rail-optimized fabric the answer is always yes in two hops, because every
+ * node has a port on every leaf. That is not the question a trace asks. A
+ * packet leaves a named port on a named rail and has to stay on that rail
+ * until it reaches a spine, so the hop count depends on which two ports you
+ * picked, not on which two machines.
+ */
+export function railPath(
+  topo: ClusterTopology,
+  fromNodeId: string,
+  fromRail: number,
+  toNodeId: string,
+  toRail: number,
+): string[] | null {
+  const fromLeaf = leafForRail(topo, fromNodeId, fromRail);
+  const toLeaf = leafForRail(topo, toNodeId, toRail);
+  if (!fromLeaf || !toLeaf) return null;
+
+  // Same rail: one switch, and the pair never touches the spine layer. This
+  // is what rail-optimization buys.
+  if (fromLeaf === toLeaf) {
+    return fromNodeId === toNodeId
+      ? [fromNodeId]
+      : [fromNodeId, fromLeaf, toNodeId];
+  }
+
+  const uplinks = linksOnNetwork(topo, "compute").filter(
+    (l) => l.rail === undefined,
+  );
+  const spinesOf = (leafId: string) =>
+    new Set(
+      uplinks
+        .filter((l) => l.from === leafId || l.to === leafId)
+        .map((l) => (l.from === leafId ? l.to : l.from)),
+    );
+  const fromSpines = spinesOf(fromLeaf);
+  const shared = [...spinesOf(toLeaf)].find((id) => fromSpines.has(id));
+  if (!shared) return null;
+
+  return [fromNodeId, fromLeaf, shared, toLeaf, toNodeId];
+}
+
 /**
  * Whether two DGX nodes reach each other on the same rail, which is the
  * one-hop case the rail-optimized design exists to produce.

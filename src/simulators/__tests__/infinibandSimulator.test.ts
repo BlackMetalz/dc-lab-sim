@@ -3,6 +3,7 @@ import { InfiniBandSimulator, getIBStandardName } from "../infinibandSimulator";
 import { parse } from "@/utils/commandParser";
 import type { CommandContext } from "@/types/commands";
 import { useSimulationStore } from "@/store/simulationStore";
+import { createCustomCluster } from "@/utils/clusterFactory";
 
 // Mock the store
 vi.mock("@/store/simulationStore");
@@ -667,14 +668,83 @@ describe("InfiniBandSimulator", () => {
       expect(result.output).toContain("Listening");
     });
 
-    it("ibtracert should show route trace with hops", () => {
-      const parsed = parse("ibtracert 123 1");
+    it("ibtracert should trace from a host port to a switch", () => {
+      const parsed = parse("ibtracert 123 20");
       const result = simulator.executeIbtracert(parsed, context);
 
       expect(result.exitCode).toBe(0);
-      expect(result.output).toMatch(/trace|route|hop/i);
-      expect(result.output).toContain("hop");
       expect(result.output).toContain("Route complete");
+      expect(result.output).toContain("lid 20-20");
+    });
+
+    it("ibtracert refuses a LID nothing answers to, and says what exists", () => {
+      // It used to print a fixed four-hop route whatever it was given.
+      const result = simulator.executeIbtracert(
+        parse("ibtracert 123 1"),
+        context,
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("failed to resolve destination 1");
+      expect(result.output).toContain("LIDs in this fabric");
+    });
+
+    it("ibtracert keeps a same-rail route on one leaf switch", () => {
+      // Rail-optimization exists to make exactly this case one switch hop.
+      const cluster = createCustomCluster(4, "DGX-H100");
+      const ctx = { ...context, cluster, currentNode: "dgx-00" };
+      const src = cluster.nodes[0].hcas[0].ports[0].lid;
+      const dst = cluster.nodes[1].hcas[0].ports[0].lid;
+
+      const result = simulator.executeIbtracert(
+        parse(`ibtracert ${src} ${dst}`),
+        ctx,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Route complete: 2 hops");
+      expect(result.output).toContain("stays on one leaf switch");
+      expect(result.output).not.toContain("Spine");
+    });
+
+    it("ibtracert sends a cross-rail route through the spine layer", () => {
+      const cluster = createCustomCluster(4, "DGX-H100");
+      const ctx = { ...context, cluster, currentNode: "dgx-00" };
+      const src = cluster.nodes[0].hcas[0].ports[0].lid;
+      const dst = cluster.nodes[1].hcas[3].ports[0].lid;
+
+      const result = simulator.executeIbtracert(
+        parse(`ibtracert ${src} ${dst}`),
+        ctx,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Route complete: 4 hops");
+      expect(result.output).toContain("Spine-0");
+      expect(result.output).toContain("crosses the spine layer");
+    });
+
+    it("ibtracert accepts a port GUID as well as a LID", () => {
+      const cluster = createCustomCluster(4, "DGX-H100");
+      const ctx = { ...context, cluster, currentNode: "dgx-00" };
+      const src = cluster.nodes[0].hcas[0].ports[0].guid;
+      const dst = cluster.nodes[1].hcas[0].ports[0].guid;
+
+      const result = simulator.executeIbtracert(
+        parse(`ibtracert ${src} ${dst}`),
+        ctx,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("Route complete: 2 hops");
+    });
+
+    it("ibtracert without a destination prints usage and the LID map", () => {
+      const result = simulator.executeIbtracert(parse("ibtracert"), context);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain("Usage: ibtracert");
+      expect(result.output).toContain("LIDs in this fabric");
     });
 
     it("ibtracert --version should return version", () => {

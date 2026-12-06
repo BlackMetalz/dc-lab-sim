@@ -173,25 +173,36 @@ export function parseLidDevice(device: string): number | null {
 
 export type FabricTarget =
   | { kind: "switch"; sw: FabricSwitch }
-  | { kind: "hca"; hca: InfiniBandHCA; port: InfiniBandPort };
+  | {
+      kind: "hca";
+      hca: InfiniBandHCA;
+      port: InfiniBandPort;
+      /** The host the port belongs to; may be remote. */
+      node: DGXNode;
+    };
 
 /**
- * Find whatever answers to a LID: a switch, or a port of one of the current
- * node's HCAs.
+ * Find whatever answers to a LID: a switch, or an HCA port on any host.
  *
- * HCA ports are matched on the current node only. The cluster factory numbers
- * every node's ports from the same base, so a port LID is unique within a
- * node but repeats across them -- picking the local one is both the useful
- * answer and the unambiguous one.
+ * A LID identifies a port within the subnet, so it resolves cluster-wide.
+ * The local node is searched first all the same, because that is the common
+ * case and it keeps the answer stable when a caller only cares about its own
+ * ports.
  */
 export function resolveFabricLid(
   nodes: DGXNode[],
   localNode: DGXNode | undefined,
   lid: number,
 ): FabricTarget | undefined {
-  for (const hca of localNode?.hcas ?? []) {
-    const port = hca.ports.find((p) => p.lid === lid);
-    if (port) return { kind: "hca", hca, port };
+  const search = [
+    ...(localNode ? [localNode] : []),
+    ...nodes.filter((n) => n.id !== localNode?.id),
+  ];
+  for (const node of search) {
+    for (const hca of node.hcas ?? []) {
+      const port = hca.ports.find((p) => p.lid === lid);
+      if (port) return { kind: "hca", hca, port, node };
+    }
   }
 
   const sw = buildFabricSwitches(nodes).find((s) => s.lid === lid);
@@ -232,13 +243,28 @@ export function describeFabricLids(
     );
   }
 
-  const hcaLids = (localNode?.hcas ?? [])
+  const localLids = (localNode?.hcas ?? [])
     .flatMap((hca) => hca.ports.map((p) => p.lid))
     .sort((a, b) => a - b);
-  if (hcaLids.length > 0) {
+  if (localLids.length > 0) {
     lines.push(
-      `  ${formatRange(hcaLids).padEnd(10)}HCA ports on ${localNode?.hostname ?? localNode?.id ?? "this host"}`,
+      `  ${formatRange(localLids).padEnd(10)}HCA ports on ${localNode?.hostname ?? localNode?.id ?? "this host"}`,
     );
+  }
+
+  // Host LIDs are unique across the subnet, so the ports on other hosts are
+  // addressable from here too and worth listing.
+  const otherNodes = nodes.filter((n) => n.id !== localNode?.id);
+  const remoteLids = otherNodes
+    .flatMap((n) => n.hcas ?? [])
+    .flatMap((hca) => hca.ports.map((p) => p.lid))
+    .sort((a, b) => a - b);
+  if (remoteLids.length > 0) {
+    const plural = otherNodes.length === 1 ? "host" : "hosts";
+    const who = localNode
+      ? `the other ${otherNodes.length} ${plural}`
+      : `${otherNodes.length} ${plural}`;
+    lines.push(`  ${formatRange(remoteLids).padEnd(10)}HCA ports on ${who}`);
   }
 
   lines.push("Run ibswitches or ibnetdiscover to discover the fabric.");

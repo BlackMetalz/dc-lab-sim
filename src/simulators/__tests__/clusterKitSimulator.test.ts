@@ -3,6 +3,7 @@ import { ClusterKitSimulator } from "../clusterKitSimulator";
 import { parse } from "@/utils/commandParser";
 import type { CommandContext } from "@/types/commands";
 import { useSimulationStore } from "@/store/simulationStore";
+import { createCustomCluster } from "@/utils/clusterFactory";
 
 // Mock the store
 vi.mock("@/store/simulationStore");
@@ -565,6 +566,38 @@ describe("ClusterKitSimulator", () => {
       expect(result.output).toContain("lat (usec)");
       expect(result.output).toContain("bw (MB/s)");
       expect(result.output).toContain("Results written to");
+    });
+
+    it("rates a pair inside one scalable unit as a single hop", () => {
+      // Every node has a port on every leaf, so a pair inside an SU never
+      // climbs to the spine. The matrix used to decide this by comparing GPU
+      // counts, which made every homogeneous pair "one hop" by accident.
+      const cluster = createCustomCluster(4, "DGX-H100");
+      const result = simulator.execute(parse("clusterkit.sh -f hostfile"), {
+        ...context,
+        cluster,
+      });
+
+      expect(result.exitCode).toBe(0);
+      const latencyRows = result.output
+        .split("\n")
+        .filter((line) => /^dgx-\d+/.test(line.trim()));
+      expect(latencyRows.length).toBeGreaterThan(0);
+      expect(result.output).toContain("1.80");
+      expect(result.output).not.toContain("2.40");
+    });
+
+    it("rates a pair that spans two scalable units as slower", () => {
+      // 33 nodes is two SUs, so the pairs that cross the boundary have to
+      // traverse the spine layer.
+      const cluster = createCustomCluster(33, "DGX-H100");
+      const result = simulator.execute(parse("clusterkit.sh -f hostfile"), {
+        ...context,
+        cluster,
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain("2.40");
     });
 
     it('selects tests with --exe_opt "-d <test>"', () => {
