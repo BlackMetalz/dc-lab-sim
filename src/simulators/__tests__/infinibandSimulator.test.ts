@@ -152,6 +152,36 @@ describe("InfiniBandSimulator", () => {
       expect(result.output).toContain("Topology");
     });
 
+    it("ibnetdiscover and ibswitches agree on every switch GUID and LID", () => {
+      // These two used to derive the fabric separately: ibnetdiscover printed
+      // 0x0000000000001000 for the same switch ibswitches called
+      // 0xe41d2d0300... Both now read the shared fabric inventory.
+      const discover = simulator.executeIbnetdiscover(
+        parse("ibnetdiscover"),
+        context,
+      ).output;
+      const list = simulator.executeIbswitches(
+        parse("ibswitches"),
+        context,
+      ).output;
+
+      const guids = (text: string) =>
+        new Set(text.match(/0x[0-9a-f]{16}/g) ?? []);
+      const switchGuids = guids(list);
+      expect(switchGuids.size).toBeGreaterThan(0);
+      for (const guid of switchGuids) {
+        expect(discover).toContain(guid);
+      }
+
+      const lids = (text: string) =>
+        new Set((text.match(/lid (\d+)/g) ?? []).map((m) => m.split(" ")[1]));
+      const switchLids = lids(list);
+      expect(switchLids.size).toBeGreaterThan(0);
+      for (const lid of switchLids) {
+        expect(lids(discover).has(lid)).toBe(true);
+      }
+    });
+
     it("ibdev2netdev should return device mapping", () => {
       const parsed = parse("ibdev2netdev");
       const result = simulator.executeIbdev2netdev(parsed, context);
