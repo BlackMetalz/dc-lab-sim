@@ -212,11 +212,11 @@ function generateCommandExplanation(
 
     if (learningMetadata.domains && learningMetadata.domains.length > 0) {
       const domainNames: Record<string, string> = {
-        domain1: "Domain 1 (Systems/Server Bring-Up)",
+        domain1: "Domain 1 (Systems and Server Bring-Up)",
         domain2: "Domain 2 (Physical Layer Management)",
-        domain3: "Domain 3 (Control Plane Installation)",
-        domain4: "Domain 4 (Cluster Test/Verification)",
-        domain5: "Domain 5 (Troubleshooting/Optimization)",
+        domain3: "Domain 3 (Control Plane Installation and Configuration)",
+        domain4: "Domain 4 (Cluster Test and Verification)",
+        domain5: "Domain 5 (Troubleshooting and Optimization)",
       };
       const domLabel = "Exam Domains: ";
       const domText = learningMetadata.domains

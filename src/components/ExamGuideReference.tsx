@@ -25,37 +25,43 @@ import {
   Lightbulb,
   ChevronRight,
 } from "lucide-react";
+import { EXAM_FACTS } from "@/data/examBlueprint";
 
 // Exam domain data
 const examDomains = [
   {
     id: 1,
-    title: "Domain 1: System Installation & Configuration",
+    title: "Domain 1: Systems and Server Bring-Up",
     weight: 31,
     color: "#76b900",
     objectives: [
-      "Verify hardware inventory and validate physical connections",
-      "Configure BMC/IPMI settings and network parameters",
-      "Perform firmware updates and BIOS configuration",
-      "Validate GPU topology and NVLink connectivity",
-      "Configure storage and file systems",
-      "Understand DGX system architecture and components",
-      "Configure network interfaces (management, compute, storage)",
+      "Describe the deployment and validation sequence for GPU-based servers",
+      "Describe network topologies used in AI factories",
+      "Perform initial configuration of BMC, out-of-band management, and TPM",
+      "Upgrade firmware (including NVIDIA HGX systems) and detect firmware faults",
+      "Validate power and cooling parameters",
+      "Install GPU-based servers and physical GPUs",
+      "Validate installed hardware and its operation under workloads",
+      "Describe and validate cable types and transceivers",
+      "Configure initial parameters for third-party storage",
     ],
     keyCommands: [
-      "ipmitool",
-      "nvidia-smi -L",
+      "ipmitool lan set",
+      "ipmitool sensor",
+      "ipmitool fru",
       "dmidecode",
       "lspci",
-      "nvsm",
+      "nvidia-smi -L",
       "nvidia-smi topo -m",
-      "ibstat",
+      "mlxfwmanager --query",
+      "nvsm show health",
     ],
     studyTips: [
-      "Know the DGX A100/H100 hardware specifications cold",
-      "Practice BMC configuration via ipmitool sensor, sel, fru commands",
-      "Understand the boot sequence and POST verification",
-      "Memorize GPU memory sizes: A100 (40GB/80GB), H100 (80GB)",
+      "Know the DGX H100/H200/GB200 hardware layout cold - GPUs, NVSwitch, HCAs, BlueField",
+      "Practice BMC bring-up: ipmitool lan set, sensor, sel, fru",
+      "Know the bring-up order: rack -> power/cooling -> cable -> POST -> firmware -> validate",
+      "Match cable and transceiver types to port speeds (HDR/NDR/XDR)",
+      "Largest domain after validation (31%) - budget study time accordingly",
     ],
   },
   {
@@ -64,113 +70,126 @@ const examDomains = [
     weight: 5,
     color: "#3b82f6",
     objectives: [
-      "Configure InfiniBand HCAs and DPUs",
-      "Manage NVLink and NVSwitch fabric",
-      "Configure MIG (Multi-Instance GPU) partitioning",
-      "Validate network topology and bandwidth",
-      "Understand ConnectX adapter configuration",
+      "Configure and manage a BlueField Network Platform",
+      "Configure MIG (Multi-Instance GPU) for AI workloads",
+      "Configure MIG (Multi-Instance GPU) for HPC workloads",
     ],
     keyCommands: [
-      "mlxconfig",
       "mst start",
       "mst status",
-      "ibstat",
+      "mlxconfig -d <dev> q",
+      "mlxconfig -d <dev> set INTERNAL_CPU_MODEL=1",
+      "nvidia-smi -i 0 -mig 1",
       "nvidia-smi mig -lgip",
       "nvidia-smi mig -cgi",
-      "nvidia-smi topo -m",
+      "nvidia-smi mig -cci",
     ],
     studyTips: [
-      "Memorize MIG profile IDs: 1g.5gb, 2g.10gb, 3g.20gb, 4g.20gb, 7g.40gb",
-      "Understand NVLink topology matrix output symbols",
-      "Know InfiniBand port states: Active, Init, Down",
-      "Small domain (5%) but don't skip it - easy points!",
+      "Know BlueField operating modes: DPU (embedded), NIC mode, and separated host",
+      "MIG profiles differ per GPU - A100 40GB: 1g.5gb..7g.40gb; H100 80GB: 1g.10gb..7g.80gb",
+      "MIG is two steps: create the GPU instance (-cgi), then the compute instance (-cci)",
+      "Enabling MIG requires no active GPU clients - stop workloads first",
+      "Smallest domain (5%) with only three objectives - easy points, do not skip",
     ],
   },
   {
     id: 3,
-    title: "Domain 3: Control Plane Installation",
+    title: "Domain 3: Control Plane Installation and Configuration",
     weight: 19,
     color: "#8b5cf6",
     objectives: [
-      "Deploy Base Command Manager (BCM)",
-      "Configure Slurm scheduler with GPU GRES",
-      "Set up container runtime (Docker, Enroot, Pyxis)",
-      "Configure high availability for management services",
-      "Deploy Kubernetes with GPU operator",
-      "Understand BCM architecture and components",
+      "Install Base Command Manager, configure it, and verify high availability",
+      "Install the operating system",
+      "Install the cluster: configure categories, interfaces, and Slurm/Enroot/Pyxis",
+      "Install, update, and remove NVIDIA GPU and DOCA drivers",
+      "Install the NVIDIA Container Toolkit",
+      "Demonstrate NVIDIA GPUs working under Docker",
+      "Install the NGC CLI on hosts",
     ],
     keyCommands: [
       "cmsh",
+      "cm-ha-setup",
+      "cm-wlm-setup",
       "sinfo",
       "scontrol show node",
-      "srun",
-      "sbatch",
-      "docker",
+      "srun --gres=gpu:8",
+      "docker run --gpus all",
       "enroot",
-      "kubectl",
+      "ngc config set",
     ],
     studyTips: [
-      "Understand Slurm GRES configuration: gres.conf and slurm.conf",
-      "Know BCM HA failover procedures and health checks",
-      "Practice container deployment with --gpus flag",
-      "Understand the difference between Enroot and Pyxis",
+      "Know the BCM install flow and cm-ha-setup for head-node high availability",
+      "Understand cmsh categories vs per-node overrides, and how interfaces are assigned",
+      "Practice Slurm GRES configuration: gres.conf plus slurm.conf",
+      "Know the split: Enroot is the container runtime, Pyxis is the Slurm plugin",
+      "DOCA drivers serve BlueField, GPU drivers serve the GPUs - separate packages",
     ],
   },
   {
     id: 4,
-    title: "Domain 4: Validation & Troubleshooting",
+    title: "Domain 4: Cluster Test and Verification",
     weight: 33,
     color: "#eab308",
     objectives: [
-      "Run and interpret DCGM diagnostics (levels 1-3)",
-      "Execute HPL and NCCL benchmarks",
-      "Diagnose GPU health issues and XID errors",
-      "Troubleshoot InfiniBand fabric problems",
-      "Analyze thermal and power issues",
-      "Interpret nvidia-smi output for troubleshooting",
-      "Use system logs for root cause analysis",
+      "Run single-node stress tests",
+      "Execute HPL",
+      "Run single-node NCCL tests, including verifying the NVLink Switch",
+      "Validate cables by signal quality and confirm cabling",
+      "Confirm firmware and software on switches",
+      "Confirm firmware and software on BlueField-3",
+      "Confirm firmware on transceivers",
+      "Run ClusterKit",
+      "Run NCCL to verify east-west fabric bandwidth",
+      "Perform NCCL, HPL, and NeMo burn-in runs",
+      "Test storage",
     ],
     keyCommands: [
-      "dcgmi diag -r 1/2/3",
-      "dcgmi health -c",
-      "nvsm show health",
-      "nvidia-smi -q",
-      "nvidia-smi -q -d ECC",
+      "dcgmi diag -r 3",
+      "all_reduce_perf -b 8 -e 8G -g 8",
+      "hpl.sh",
+      "clusterkit",
+      "mlxlink -d <dev> --show_eye",
       "ibdiagnet",
-      "dmesg | grep -i nvrm",
+      "flint -d <dev> q",
+      "mlxfwmanager --query",
+      "nvidia-smi nvlink -s",
     ],
     studyTips: [
       "THIS IS THE LARGEST DOMAIN (33%) - Master it!",
-      "Memorize critical XID codes: 43, 48, 63, 64, 74, 79, 92, 94, 95",
-      "Know the diagnostic workflow: symptoms -> logs -> tools -> resolution",
-      "Understand DCGM diagnostic levels and what each tests",
-      "Practice interpreting ECC error counts and their significance",
+      "Know expected NCCL busbw: intra-node over NVLink vs inter-node over NDR/XDR fabric",
+      "Validate cables with mlxlink signal quality and eye data; validate the fabric with ibdiagnet",
+      "Firmware gets confirmed on three separate things: switches, BlueField-3, transceivers",
+      "Know what ClusterKit measures versus what the NCCL tests measure",
+      "Burn-in means sustained NCCL/HPL/NeMo runs, not a single pass",
     ],
   },
   {
     id: 5,
-    title: "Domain 5: Maintenance",
+    title: "Domain 5: Troubleshooting and Optimization",
     weight: 12,
     color: "#f97316",
     objectives: [
-      "Collect diagnostic logs and support bundles",
-      "Perform driver and firmware upgrades",
-      "Execute GPU and component replacement procedures",
-      "Manage backup and restore operations",
-      "Understand RMA procedures and when to use them",
+      "Identify and troubleshoot hardware faults (GPU, fan, network card)",
+      "Identify faulty cards, GPUs, and power supplies",
+      "Replace faulty cards, GPUs, and power supplies",
+      "Optimize performance on AMD and Intel servers",
+      "Optimize storage",
     ],
     keyCommands: [
+      "nvidia-smi -q -d ECC",
+      "nvidia-smi --query-remapped-rows",
+      "dcgmi health -c",
+      "dmesg | grep -i xid",
+      "ipmitool sel elist",
       "nvsm dump health",
       "nvidia-bug-report.sh",
-      "apt",
-      "nvidia-installer",
-      "fwupdmgr",
     ],
     studyTips: [
-      "Know the proper upgrade sequence: stop workloads -> backup -> upgrade driver -> upgrade firmware",
-      "Understand when to RMA vs troubleshoot (ECC errors, row remapping)",
-      "Practice log collection with nvidia-bug-report.sh",
-      "Know how to create and restore system snapshots",
+      "Memorize critical XID codes: 13, 31, 43, 48, 63, 64, 74, 79, 92, 94, 95",
+      "Know the RMA triggers: uncorrectable ECC, row-remapping failure, repeated Xid 79",
+      "Isolate before replacing: logs -> dcgmi/nvsm -> ipmitool sel -> part swap",
+      "Optimization objectives name AMD and Intel hosts - know NUMA and BIOS tuning on both",
+      "Always collect nvidia-bug-report.sh output before swapping hardware",
     ],
   },
 ];
@@ -413,19 +432,27 @@ export function ExamGuideReference() {
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-gray-900 p-3 rounded-lg border border-gray-700">
-              <div className="text-nvidia-green font-bold text-lg">50-60</div>
+              <div className="text-nvidia-green font-bold text-lg">
+                {EXAM_FACTS.questions}
+              </div>
               <div className="text-gray-400 text-xs">Questions</div>
             </div>
             <div className="bg-gray-900 p-3 rounded-lg border border-gray-700">
-              <div className="text-nvidia-green font-bold text-lg">90 min</div>
+              <div className="text-nvidia-green font-bold text-lg">
+                {EXAM_FACTS.durationLabel}
+              </div>
               <div className="text-gray-400 text-xs">Time Limit</div>
             </div>
             <div className="bg-gray-900 p-3 rounded-lg border border-gray-700">
-              <div className="text-nvidia-green font-bold text-lg">70%</div>
-              <div className="text-gray-400 text-xs">Passing Score</div>
+              <div className="text-nvidia-green font-bold text-lg">
+                {EXAM_FACTS.scoring}
+              </div>
+              <div className="text-gray-400 text-xs">Scoring</div>
             </div>
             <div className="bg-gray-900 p-3 rounded-lg border border-gray-700">
-              <div className="text-nvidia-green font-bold text-lg">$395</div>
+              <div className="text-nvidia-green font-bold text-lg">
+                {EXAM_FACTS.priceLabel}
+              </div>
               <div className="text-gray-400 text-xs">Exam Fee</div>
             </div>
           </div>
@@ -435,11 +462,21 @@ export function ExamGuideReference() {
               Exam Format Tips
             </h4>
             <ul className="text-xs text-gray-300 space-y-1">
+              <li>
+                - Delivered online and remotely proctored through Certiverse
+              </li>
+              <li>
+                - Results are reported pass/fail - NVIDIA publishes no numeric
+                cut score
+              </li>
               <li>- Multiple choice and multiple response questions</li>
               <li>- Scenario-based questions testing practical knowledge</li>
-              <li>- Some questions may have more than one correct answer</li>
               <li>- Read questions carefully - command syntax matters</li>
               <li>- Flag difficult questions and return to them later</li>
+              <li>
+                - Certification is valid for 2 years; recertify by retaking the
+                exam
+              </li>
             </ul>
           </div>
         </div>

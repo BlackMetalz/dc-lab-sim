@@ -94,28 +94,28 @@ export const DOMAIN_INFO: Record<
   { name: string; weight: number; description: string }
 > = {
   domain1: {
-    name: "Platform Bring-Up",
+    name: "Systems and Server Bring-Up",
     weight: 31,
     description:
       "Hardware verification, BIOS, BMC, drivers, and POST procedures",
   },
   domain2: {
-    name: "Accelerator Configuration",
+    name: "Physical Layer Management",
     weight: 5,
     description: "GPU configuration, MIG, NVLink, and accelerator setup",
   },
   domain3: {
-    name: "Base Infrastructure",
+    name: "Control Plane Installation and Configuration",
     weight: 19,
     description: "Slurm, containers, storage, and network configuration",
   },
   domain4: {
-    name: "Validation & Testing",
+    name: "Cluster Test and Verification",
     weight: 33,
     description: "DCGM, benchmarks, health checks, and performance validation",
   },
   domain5: {
-    name: "Troubleshooting",
+    name: "Troubleshooting and Optimization",
     weight: 12,
     description:
       "Error diagnosis, XID codes, thermal issues, and problem resolution",
@@ -433,11 +433,11 @@ export function calculateExamScore(
   };
 
   const domainNames: Record<DomainId, string> = {
-    domain1: "Platform Bring-Up",
-    domain2: "Accelerator Configuration",
-    domain3: "Base Infrastructure",
-    domain4: "Validation & Testing",
-    domain5: "Troubleshooting",
+    domain1: "Systems & Server Bring-Up",
+    domain2: "Physical Layer Management",
+    domain3: "Control Plane Installation",
+    domain4: "Cluster Test & Verification",
+    domain5: "Troubleshooting & Optimization",
   };
 
   const questionResults: ExamBreakdown["questionResults"] = [];

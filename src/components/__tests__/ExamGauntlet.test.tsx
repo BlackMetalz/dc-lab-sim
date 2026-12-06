@@ -165,8 +165,12 @@ describe("ExamGauntlet", () => {
       render(<ExamGauntlet onExit={mockOnExit} />);
 
       expect(screen.getByText("Domain Distribution")).toBeInTheDocument();
-      expect(screen.getByText(/Platform Bring-Up/)).toBeInTheDocument();
-      expect(screen.getByText(/Validation & Testing/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Systems and Server Bring-Up/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Cluster Test and Verification/),
+      ).toBeInTheDocument();
     });
 
     it("should display exam information", () => {
@@ -261,9 +265,9 @@ describe("ExamGauntlet", () => {
 
     it("should show domain badges on scenario cards", async () => {
       await startExam();
-      expect(screen.getAllByText("Platform Bring-Up").length).toBeGreaterThan(
-        0,
-      );
+      expect(
+        screen.getAllByText("Systems & Server Bring-Up").length,
+      ).toBeGreaterThan(0);
     });
 
     it("should show estimated time on scenario cards", async () => {

@@ -25,10 +25,11 @@ interface ExamWorkspaceProps {
   mode?: string;
 }
 
-// Helper function to get command recommendations based on domain
-function getCommandRecommendations(domainName: string): string[] {
+// Helper function to get command recommendations based on domain.
+// Keyed by domain id so renaming a domain label cannot silently empty the list.
+function getCommandRecommendations(domainId: string): string[] {
   const recommendations: Record<string, string[]> = {
-    "Platform Bring-Up": [
+    domain1: [
       "ipmitool fru print 0",
       "ipmitool sensor list",
       "ipmitool sel list",
@@ -38,14 +39,14 @@ function getCommandRecommendations(domainName: string): string[] {
       "nvidia-smi -pm 1",
       "cat /proc/driver/nvidia/version",
     ],
-    "Accelerator Configuration": [
+    domain2: [
       "nvidia-smi -i 0 -mig 1",
       "nvidia-smi mig -lgi",
       "nvidia-smi topo -m",
       "nvidia-smi nvlink --status",
       "dcgmi discovery -l",
     ],
-    "Base Infrastructure": [
+    domain3: [
       "sinfo -Nel",
       "squeue",
       "scontrol show nodes",
@@ -54,7 +55,7 @@ function getCommandRecommendations(domainName: string): string[] {
       "scancel <jobid>",
       "docker run --gpus all nvidia/cuda:12.4.0-base nvidia-smi",
     ],
-    "Validation & Testing": [
+    domain4: [
       "dcgmi discovery -l",
       "dcgmi diag -r 1",
       "dcgmi diag -r 2",
@@ -63,7 +64,7 @@ function getCommandRecommendations(domainName: string): string[] {
       "dcgmi stats -v",
       "nccl-tests/build/all_reduce_perf -b 128M -e 128M -g 8",
     ],
-    Troubleshooting: [
+    domain5: [
       "dmesg | grep -i xid",
       "nvidia-smi nvlink --status",
       "nvidia-smi --query-gpu=clocks_throttle_reasons.active --format=csv",
@@ -72,7 +73,7 @@ function getCommandRecommendations(domainName: string): string[] {
     ],
   };
 
-  return recommendations[domainName] || [];
+  return recommendations[domainId] || [];
 }
 
 export function ExamWorkspace({
@@ -323,12 +324,11 @@ export function ExamWorkspace({
                   simulator:
                 </p>
                 <div className="space-y-4">
-                  {Object.values(breakdown.byDomain)
-                    .filter((d) => d.percentage < 70)
-                    .map((domain) => {
-                      const domainCommands = getCommandRecommendations(
-                        domain.domainName,
-                      );
+                  {Object.entries(breakdown.byDomain)
+                    .filter(([, d]) => d.percentage < 70)
+                    .map(([domainId, domain]) => {
+                      const domainCommands =
+                        getCommandRecommendations(domainId);
                       return (
                         <div
                           key={domain.domainName}

@@ -249,10 +249,10 @@ describe("Documentation", () => {
     render(<Documentation />);
     fireEvent.click(screen.getByText("Exam Guide").closest("button")!);
 
-    expect(screen.getByText("50-60")).toBeInTheDocument();
-    expect(screen.getByText("90 min")).toBeInTheDocument();
-    expect(screen.getByText("70%")).toBeInTheDocument();
-    expect(screen.getByText("$395")).toBeInTheDocument();
+    expect(screen.getByText("70-75")).toBeInTheDocument();
+    expect(screen.getByText("120 min")).toBeInTheDocument();
+    expect(screen.getByText("Pass/Fail")).toBeInTheDocument();
+    expect(screen.getByText("$400")).toBeInTheDocument();
   });
 
   // --------------------------------------------------------------------------
@@ -264,17 +264,21 @@ describe("Documentation", () => {
     fireEvent.click(screen.getByText("Exam Guide").closest("button")!);
 
     expect(
-      screen.getByText("Domain 1: System Installation & Configuration"),
+      screen.getByText("Domain 1: Systems and Server Bring-Up"),
     ).toBeInTheDocument();
     expect(
       screen.getByText("Domain 2: Physical Layer Management"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Domain 3: Control Plane Installation"),
+      screen.getByText(
+        "Domain 3: Control Plane Installation and Configuration",
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Domain 4: Validation & Troubleshooting"),
+      screen.getByText("Domain 4: Cluster Test and Verification"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Domain 5: Maintenance")).toBeInTheDocument();
+    expect(
+      screen.getByText("Domain 5: Troubleshooting and Optimization"),
+    ).toBeInTheDocument();
   });
 });

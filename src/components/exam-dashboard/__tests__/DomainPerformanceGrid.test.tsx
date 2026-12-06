@@ -25,11 +25,17 @@ import { DomainPerformanceGrid } from "../DomainPerformanceGrid";
 describe("DomainPerformanceGrid", () => {
   it("renders all 5 domains with correct weights", () => {
     render(<DomainPerformanceGrid />);
-    expect(screen.getByText("Platform Bring-Up")).toBeInTheDocument();
-    expect(screen.getByText("Accelerator Configuration")).toBeInTheDocument();
-    expect(screen.getByText("Base Infrastructure")).toBeInTheDocument();
-    expect(screen.getByText("Validation & Testing")).toBeInTheDocument();
-    expect(screen.getByText("Troubleshooting")).toBeInTheDocument();
+    expect(screen.getByText("Systems and Server Bring-Up")).toBeInTheDocument();
+    expect(screen.getByText("Physical Layer Management")).toBeInTheDocument();
+    expect(
+      screen.getByText("Control Plane Installation and Configuration"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Cluster Test and Verification"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Troubleshooting and Optimization"),
+    ).toBeInTheDocument();
 
     // Check weights
     expect(screen.getByText("Weight: 31%")).toBeInTheDocument();

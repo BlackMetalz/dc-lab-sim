@@ -20,7 +20,7 @@ const mockDomainTrends: Record<
 > = {
   domain1: {
     domain: "domain1",
-    domainName: "Platform Bring-Up",
+    domainName: "Systems & Server Bring-Up",
     scores: [],
     averageScore: 75,
     trend: "improving",
@@ -28,7 +28,7 @@ const mockDomainTrends: Record<
   },
   domain2: {
     domain: "domain2",
-    domainName: "Accelerator Configuration",
+    domainName: "Physical Layer Management",
     scores: [],
     averageScore: 60,
     trend: "declining",
@@ -36,7 +36,7 @@ const mockDomainTrends: Record<
   },
   domain3: {
     domain: "domain3",
-    domainName: "Base Infrastructure",
+    domainName: "Control Plane Installation",
     scores: [],
     averageScore: 80,
     trend: "stable",
@@ -44,7 +44,7 @@ const mockDomainTrends: Record<
   },
   domain4: {
     domain: "domain4",
-    domainName: "Validation & Testing",
+    domainName: "Cluster Test & Verification",
     scores: [],
     averageScore: 55,
     trend: "declining",
@@ -87,14 +87,14 @@ const mockSummary = {
   passRate: 80,
   streak: 3,
   totalTime: "2h 0m",
-  weakestDomain: "Validation & Testing",
+  weakestDomain: "Cluster Test & Verification",
   strongestDomain: "Troubleshooting",
 };
 
 const mockWeakDomains = [
   {
     domain: "domain4" as DomainId,
-    domainName: "Validation & Testing",
+    domainName: "Cluster Test & Verification",
     scores: [],
     averageScore: 55,
     trend: "declining" as const,
@@ -102,7 +102,7 @@ const mockWeakDomains = [
   },
   {
     domain: "domain2" as DomainId,
-    domainName: "Accelerator Configuration",
+    domainName: "Physical Layer Management",
     scores: [],
     averageScore: 60,
     trend: "declining" as const,
@@ -121,7 +121,7 @@ const mockStrongDomains = [
   },
   {
     domain: "domain3" as DomainId,
-    domainName: "Base Infrastructure",
+    domainName: "Control Plane Installation",
     scores: [],
     averageScore: 80,
     trend: "stable" as const,
@@ -130,7 +130,7 @@ const mockStrongDomains = [
 ];
 
 const mockRecommendations = [
-  "Focus on Validation & Testing - your average score is 55%.",
+  "Focus on Cluster Test & Verification - your average score is 55%.",
   "Increase study frequency to maintain your streak.",
 ];
 
@@ -153,22 +153,22 @@ vi.mock("../../utils/studyProgressTracker", () => ({
 vi.mock("../../utils/examEngine", () => ({
   DOMAIN_INFO: {
     domain1: {
-      name: "Platform Bring-Up",
+      name: "Systems & Server Bring-Up",
       weight: 31,
       description: "Hardware verification",
     },
     domain2: {
-      name: "Accelerator Configuration",
+      name: "Physical Layer Management",
       weight: 5,
       description: "GPU configuration",
     },
     domain3: {
-      name: "Base Infrastructure",
+      name: "Control Plane Installation",
       weight: 19,
       description: "Slurm and containers",
     },
     domain4: {
-      name: "Validation & Testing",
+      name: "Cluster Test & Verification",
       weight: 33,
       description: "DCGM and benchmarks",
     },
@@ -312,7 +312,7 @@ describe("StudyDashboard", () => {
     render(<StudyDashboard onClose={onClose} onStartExam={onStartExam} />);
     expect(screen.getByText("Study Recommendations")).toBeInTheDocument();
     expect(
-      screen.getByText(/Focus on Validation & Testing/i),
+      screen.getByText(/Focus on Cluster Test & Verification/i),
     ).toBeInTheDocument();
   });
 

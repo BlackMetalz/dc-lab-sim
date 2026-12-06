@@ -128,8 +128,8 @@ describe("helpCommand", () => {
       );
 
       expect(output).toContain("Exam Domains:");
-      expect(output).toContain("Domain 1 (Systems/Server Bring-Up)");
-      expect(output).toContain("Domain 5 (Troubleshooting/Optimization)");
+      expect(output).toContain("Domain 1 (Systems and Server Bring-Up)");
+      expect(output).toContain("Domain 5 (Troubleshooting and Optimization)");
     });
 
     it("should not show Learning Aids section when metadata is null", async () => {

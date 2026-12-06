@@ -21,8 +21,8 @@ describe("ExamGuideReference", () => {
   it("renders exam overview section", () => {
     render(<ExamGuideReference />);
     expect(screen.getByText("Exam Overview")).toBeInTheDocument();
-    expect(screen.getByText("50-60")).toBeInTheDocument(); // Questions
-    expect(screen.getByText("70%")).toBeInTheDocument(); // Passing score
+    expect(screen.getByText("70-75")).toBeInTheDocument(); // Questions
+    expect(screen.getByText("Pass/Fail")).toBeInTheDocument(); // Scoring
   });
 
   it("renders critical knowledge section", () => {

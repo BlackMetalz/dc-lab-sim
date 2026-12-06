@@ -60,11 +60,11 @@ const BENCHMARK_DATA = {
 };
 
 const DOMAIN_LABELS: Record<DomainId, string> = {
-  domain1: "Platform Bring-Up",
-  domain2: "Accelerator Configuration",
-  domain3: "Base Infrastructure",
-  domain4: "Validation & Testing",
-  domain5: "Troubleshooting",
+  domain1: "Systems & Server Bring-Up",
+  domain2: "Physical Layer Management",
+  domain3: "Control Plane Installation",
+  domain4: "Cluster Test & Verification",
+  domain5: "Troubleshooting & Optimization",
 };
 
 interface DomainComparison {

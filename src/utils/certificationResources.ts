@@ -23,7 +23,7 @@ export interface DomainInfo {
 export const DOMAIN_INFO: Record<DomainId, DomainInfo> = {
   domain1: {
     id: "domain1",
-    name: "DGX System Platform Bring-Up",
+    name: "Systems and Server Bring-Up",
     weight: 31,
     description:
       "Initialize and configure DGX systems from bare metal to operational state",
@@ -39,7 +39,7 @@ export const DOMAIN_INFO: Record<DomainId, DomainInfo> = {
   },
   domain2: {
     id: "domain2",
-    name: "Accelerator Configuration",
+    name: "Physical Layer Management",
     weight: 5,
     description: "Configure GPU accelerators for optimal performance",
     objectives: [
@@ -52,7 +52,7 @@ export const DOMAIN_INFO: Record<DomainId, DomainInfo> = {
   },
   domain3: {
     id: "domain3",
-    name: "Base Infrastructure and Software",
+    name: "Control Plane Installation and Configuration",
     weight: 19,
     description: "Deploy and manage software infrastructure for AI workloads",
     objectives: [
@@ -66,7 +66,7 @@ export const DOMAIN_INFO: Record<DomainId, DomainInfo> = {
   },
   domain4: {
     id: "domain4",
-    name: "Platform Validation and Testing",
+    name: "Cluster Test and Verification",
     weight: 33,
     description: "Validate system health and benchmark performance",
     objectives: [
@@ -80,7 +80,7 @@ export const DOMAIN_INFO: Record<DomainId, DomainInfo> = {
   },
   domain5: {
     id: "domain5",
-    name: "Troubleshooting",
+    name: "Troubleshooting and Optimization",
     weight: 12,
     description: "Diagnose and resolve system issues",
     objectives: [

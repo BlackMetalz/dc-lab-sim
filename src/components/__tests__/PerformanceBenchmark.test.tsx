@@ -134,11 +134,17 @@ describe("PerformanceBenchmark", () => {
     it("should display all domain names", () => {
       render(<PerformanceBenchmark />);
 
-      expect(screen.getByText("Platform Bring-Up")).toBeInTheDocument();
-      expect(screen.getByText("Accelerator Configuration")).toBeInTheDocument();
-      expect(screen.getByText("Base Infrastructure")).toBeInTheDocument();
-      expect(screen.getByText("Validation & Testing")).toBeInTheDocument();
-      expect(screen.getByText("Troubleshooting")).toBeInTheDocument();
+      expect(screen.getByText("Systems & Server Bring-Up")).toBeInTheDocument();
+      expect(screen.getByText("Physical Layer Management")).toBeInTheDocument();
+      expect(
+        screen.getByText("Control Plane Installation"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Cluster Test & Verification"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Troubleshooting & Optimization"),
+      ).toBeInTheDocument();
     });
   });
 

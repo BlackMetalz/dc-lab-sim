@@ -101,28 +101,28 @@ vi.mock("@/utils/examEngine", () => ({
     percentage: 50,
     byDomain: {
       domain1: {
-        domainName: "Platform Bring-Up",
+        domainName: "Systems & Server Bring-Up",
         questionsTotal: 1,
         questionsCorrect: 1,
         percentage: 100,
         weight: 31,
       },
       domain2: {
-        domainName: "Accelerator Configuration",
+        domainName: "Physical Layer Management",
         questionsTotal: 1,
         questionsCorrect: 0,
         percentage: 0,
         weight: 5,
       },
       domain3: {
-        domainName: "Base Infrastructure",
+        domainName: "Control Plane Installation",
         questionsTotal: 0,
         questionsCorrect: 0,
         percentage: 0,
         weight: 19,
       },
       domain4: {
-        domainName: "Validation & Testing",
+        domainName: "Cluster Test & Verification",
         questionsTotal: 1,
         questionsCorrect: 1,
         percentage: 100,
