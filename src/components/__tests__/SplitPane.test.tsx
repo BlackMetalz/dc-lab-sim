@@ -1,20 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { SplitPane, SplitDivider } from '../SplitPane';
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { SplitPane, SplitDivider } from "../SplitPane";
 import {
   createSplitState,
   splitPane,
   type TerminalSplitState,
-} from '../../utils/terminalSplitManager';
+} from "../../utils/terminalSplitManager";
 
-describe('SplitPane Component', () => {
+describe("SplitPane Component", () => {
   const mockOnSplit = vi.fn();
   const mockOnClose = vi.fn();
   const mockOnSelectPane = vi.fn();
   const mockOnResize = vi.fn();
   const mockRenderPane = vi.fn((terminalId: string, isActive: boolean) => (
     <div data-testid={`pane-${terminalId}`}>
-      Terminal: {terminalId} {isActive ? '(active)' : ''}
+      Terminal: {terminalId} {isActive ? "(active)" : ""}
     </div>
   ));
 
@@ -30,109 +30,124 @@ describe('SplitPane Component', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    state = createSplitState('terminal-1');
+    state = createSplitState("terminal-1");
   });
 
-  describe('Rendering', () => {
-    it('should render single pane', () => {
+  describe("Rendering", () => {
+    it("should render single pane", () => {
       render(<SplitPane state={state} {...defaultProps} />);
-      expect(screen.getByTestId('pane-terminal-1')).toBeInTheDocument();
+      expect(screen.getByTestId("pane-terminal-1")).toBeInTheDocument();
     });
 
-    it('should render multiple panes', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+    it("should render multiple panes", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
-      expect(screen.getByTestId('pane-terminal-1')).toBeInTheDocument();
-      expect(screen.getByTestId('pane-terminal-2')).toBeInTheDocument();
+      expect(screen.getByTestId("pane-terminal-1")).toBeInTheDocument();
+      expect(screen.getByTestId("pane-terminal-2")).toBeInTheDocument();
     });
 
-    it('should call renderPane for each pane', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+    it("should call renderPane for each pane", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
       // Verify renderPane was called with both terminal IDs
       // (React strict mode may cause multiple renders)
       expect(mockRenderPane).toHaveBeenCalled();
-      const terminalIds = mockRenderPane.mock.calls.map(call => call[0]);
-      expect(terminalIds).toContain('terminal-1');
-      expect(terminalIds).toContain('terminal-2');
+      const terminalIds = mockRenderPane.mock.calls.map((call) => call[0]);
+      expect(terminalIds).toContain("terminal-1");
+      expect(terminalIds).toContain("terminal-2");
     });
 
-    it('should show pane count with multiple panes', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+    it("should show pane count with multiple panes", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
-      expect(screen.getByText('2/4 panes')).toBeInTheDocument();
+      expect(screen.getByText("2/4 panes")).toBeInTheDocument();
     });
 
-    it('should not show pane count with single pane', () => {
+    it("should not show pane count with single pane", () => {
       render(<SplitPane state={state} {...defaultProps} />);
 
       expect(screen.queryByText(/panes$/)).not.toBeInTheDocument();
     });
   });
 
-  describe('Pane Controls', () => {
-    it('should show split buttons on hover', () => {
+  describe("Pane Controls", () => {
+    it("should show split buttons on hover", () => {
       render(<SplitPane state={state} {...defaultProps} />);
 
       // Find the pane container and hover
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
-      expect(screen.getByLabelText('Split pane horizontally')).toBeInTheDocument();
-      expect(screen.getByLabelText('Split pane vertically')).toBeInTheDocument();
+      expect(
+        screen.getByLabelText("Split pane horizontally"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText("Split pane vertically"),
+      ).toBeInTheDocument();
     });
 
-    it('should not show close button for single pane', () => {
+    it("should not show close button for single pane", () => {
       render(<SplitPane state={state} {...defaultProps} />);
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
-      expect(screen.queryByLabelText('Close pane')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Close pane")).not.toBeInTheDocument();
     });
 
-    it('should show close button for multiple panes', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+    it("should show close button for multiple panes", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
       // Multiple panes means multiple close buttons exist
-      expect(screen.getAllByLabelText('Close pane').length).toBeGreaterThan(0);
+      expect(screen.getAllByLabelText("Close pane").length).toBeGreaterThan(0);
     });
 
-    it('should hide controls when showControls is false', () => {
-      render(<SplitPane state={state} {...defaultProps} showControls={false} />);
+    it("should hide controls when showControls is false", () => {
+      render(
+        <SplitPane state={state} {...defaultProps} showControls={false} />,
+      );
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
-      expect(screen.queryByLabelText('Split pane horizontally')).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Split pane vertically')).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("Split pane horizontally"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("Split pane vertically"),
+      ).not.toBeInTheDocument();
     });
   });
 
-  describe('Interactions', () => {
-    it('should call onSelectPane when pane is clicked', () => {
+  describe("Interactions", () => {
+    it("should call onSelectPane when pane is clicked", () => {
       render(<SplitPane state={state} {...defaultProps} />);
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.click(paneContainer);
       }
@@ -140,63 +155,66 @@ describe('SplitPane Component', () => {
       expect(mockOnSelectPane).toHaveBeenCalledWith(state.root.id);
     });
 
-    it('should call onSplit horizontal when button clicked', () => {
+    it("should call onSplit horizontal when button clicked", () => {
       render(<SplitPane state={state} {...defaultProps} />);
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
-      fireEvent.click(screen.getByLabelText('Split pane horizontally'));
-      expect(mockOnSplit).toHaveBeenCalledWith(state.root.id, 'horizontal');
+      fireEvent.click(screen.getByLabelText("Split pane horizontally"));
+      expect(mockOnSplit).toHaveBeenCalledWith(state.root.id, "horizontal");
     });
 
-    it('should call onSplit vertical when button clicked', () => {
+    it("should call onSplit vertical when button clicked", () => {
       render(<SplitPane state={state} {...defaultProps} />);
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
-      fireEvent.click(screen.getByLabelText('Split pane vertically'));
-      expect(mockOnSplit).toHaveBeenCalledWith(state.root.id, 'vertical');
+      fireEvent.click(screen.getByLabelText("Split pane vertically"));
+      expect(mockOnSplit).toHaveBeenCalledWith(state.root.id, "vertical");
     });
 
-    it('should call onClose when close button clicked', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+    it("should call onClose when close button clicked", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
-      const paneContainer = screen.getByTestId('pane-terminal-1').parentElement?.parentElement;
+      const paneContainer =
+        screen.getByTestId("pane-terminal-1").parentElement?.parentElement;
       if (paneContainer) {
         fireEvent.mouseEnter(paneContainer);
       }
 
       // There may be multiple close buttons (one per pane), click the first visible one
-      const closeButtons = screen.getAllByLabelText('Close pane');
+      const closeButtons = screen.getAllByLabelText("Close pane");
       fireEvent.click(closeButtons[0]);
       expect(mockOnClose).toHaveBeenCalled();
     });
   });
 
-  describe('Active Pane', () => {
-    it('should highlight active pane', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+  describe("Active Pane", () => {
+    it("should highlight active pane", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
       // The active pane should have the ring class
       const paneContainers = screen.getAllByTestId(/pane-terminal/);
-      const hasActivePane = paneContainers.some(
-        (pane) => pane.parentElement?.parentElement?.className.includes('ring-2')
+      const hasActivePane = paneContainers.some((pane) =>
+        pane.parentElement?.parentElement?.className.includes("ring-2"),
       );
       expect(hasActivePane).toBe(true);
     });
 
-    it('should pass isActive to renderPane', () => {
-      state = splitPane(state, state.root.id, 'vertical', 'terminal-2');
+    it("should pass isActive to renderPane", () => {
+      state = splitPane(state, state.root.id, "vertical", "terminal-2");
 
       render(<SplitPane state={state} {...defaultProps} />);
 
@@ -210,11 +228,16 @@ describe('SplitPane Component', () => {
     });
   });
 
-  describe('Max Panes', () => {
-    it('should hide split buttons when at max panes', () => {
+  describe("Max Panes", () => {
+    it("should hide split buttons when at max panes", () => {
       // Add panes up to max
       for (let i = 0; i < 3; i++) {
-        state = splitPane(state, state.activePaneId, 'vertical', `terminal-${i + 2}`);
+        state = splitPane(
+          state,
+          state.activePaneId,
+          "vertical",
+          `terminal-${i + 2}`,
+        );
       }
 
       render(<SplitPane state={state} {...defaultProps} />);
@@ -225,45 +248,49 @@ describe('SplitPane Component', () => {
         fireEvent.mouseEnter(paneContainers[0].parentElement.parentElement);
       }
 
-      expect(screen.queryByLabelText('Split pane horizontally')).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Split pane vertically')).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("Split pane horizontally"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("Split pane vertically"),
+      ).not.toBeInTheDocument();
     });
   });
 });
 
-describe('SplitDivider Component', () => {
+describe("SplitDivider Component", () => {
   const mockOnDrag = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  describe('Rendering', () => {
-    it('should render horizontal divider', () => {
+  describe("Rendering", () => {
+    it("should render horizontal divider", () => {
       const { container } = render(
-        <SplitDivider direction="horizontal" onDrag={mockOnDrag} />
+        <SplitDivider direction="horizontal" onDrag={mockOnDrag} />,
       );
 
       const divider = container.firstChild as HTMLElement;
-      expect(divider.className).toContain('h-1');
-      expect(divider.className).toContain('cursor-row-resize');
+      expect(divider.className).toContain("h-1");
+      expect(divider.className).toContain("cursor-row-resize");
     });
 
-    it('should render vertical divider', () => {
+    it("should render vertical divider", () => {
       const { container } = render(
-        <SplitDivider direction="vertical" onDrag={mockOnDrag} />
+        <SplitDivider direction="vertical" onDrag={mockOnDrag} />,
       );
 
       const divider = container.firstChild as HTMLElement;
-      expect(divider.className).toContain('w-1');
-      expect(divider.className).toContain('cursor-col-resize');
+      expect(divider.className).toContain("w-1");
+      expect(divider.className).toContain("cursor-col-resize");
     });
   });
 
-  describe('Drag Interaction', () => {
-    it('should call onDrag when dragged', () => {
+  describe("Drag Interaction", () => {
+    it("should call onDrag when dragged", () => {
       const { container } = render(
-        <SplitDivider direction="vertical" onDrag={mockOnDrag} />
+        <SplitDivider direction="vertical" onDrag={mockOnDrag} />,
       );
 
       const divider = container.firstChild as HTMLElement;
@@ -277,9 +304,9 @@ describe('SplitDivider Component', () => {
       expect(mockOnDrag).toHaveBeenCalledWith(50);
     });
 
-    it('should stop dragging on mouse up', () => {
+    it("should stop dragging on mouse up", () => {
       const { container } = render(
-        <SplitDivider direction="vertical" onDrag={mockOnDrag} />
+        <SplitDivider direction="vertical" onDrag={mockOnDrag} />,
       );
 
       const divider = container.firstChild as HTMLElement;

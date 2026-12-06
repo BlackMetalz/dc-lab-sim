@@ -5,9 +5,17 @@
  * Provides visual understanding of GRES allocation and job scheduling.
  */
 
-import React, { useState, useMemo } from 'react';
-import type { DGXNode } from '@/types/hardware';
-import { Server, Cpu, Play, Clock, AlertCircle, CheckCircle, Users } from 'lucide-react';
+import React, { useState, useMemo } from "react";
+import type { DGXNode } from "@/types/hardware";
+import {
+  Server,
+  Cpu,
+  Play,
+  Clock,
+  AlertCircle,
+  CheckCircle,
+  Users,
+} from "lucide-react";
 
 interface SlurmJobVisualizerProps {
   nodes: DGXNode[];
@@ -18,7 +26,7 @@ interface SlurmJob {
   id: number;
   name: string;
   user: string;
-  state: 'RUNNING' | 'PENDING' | 'COMPLETING' | 'SUSPENDED';
+  state: "RUNNING" | "PENDING" | "COMPLETING" | "SUSPENDED";
   nodeAllocations: {
     nodeId: string;
     gpuIds: number[];
@@ -32,7 +40,15 @@ interface SlurmJob {
 
 // Generate simulated Slurm jobs
 const generateSlurmJobs = (nodes: DGXNode[]): SlurmJob[] => {
-  const colors = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4'];
+  const colors = [
+    "#3B82F6",
+    "#10B981",
+    "#F59E0B",
+    "#EF4444",
+    "#8B5CF6",
+    "#EC4899",
+    "#06B6D4",
+  ];
   const jobs: SlurmJob[] = [];
 
   // Running jobs - distributed across nodes
@@ -43,17 +59,17 @@ const generateSlurmJobs = (nodes: DGXNode[]): SlurmJob[] => {
   if (nodes.length >= 2) {
     jobs.push({
       id: jobId++,
-      name: 'llama3_finetune',
-      user: 'researcher1',
-      state: 'RUNNING',
+      name: "llama3_finetune",
+      user: "researcher1",
+      state: "RUNNING",
       nodeAllocations: [
         { nodeId: nodes[0].id, gpuIds: [0, 1, 2, 3] },
         { nodeId: nodes[1]?.id || nodes[0].id, gpuIds: [0, 1, 2, 3] },
       ],
       priority: 100,
-      timeLimit: '24:00:00',
-      timeUsed: '12:34:56',
-      partition: 'gpu',
+      timeLimit: "24:00:00",
+      timeUsed: "12:34:56",
+      partition: "gpu",
       color: colors[colorIndex++ % colors.length],
     });
   }
@@ -61,16 +77,14 @@ const generateSlurmJobs = (nodes: DGXNode[]): SlurmJob[] => {
   // Job 2: Single node inference
   jobs.push({
     id: jobId++,
-    name: 'inference_batch',
-    user: 'mlops',
-    state: 'RUNNING',
-    nodeAllocations: [
-      { nodeId: nodes[0].id, gpuIds: [4, 5] },
-    ],
+    name: "inference_batch",
+    user: "mlops",
+    state: "RUNNING",
+    nodeAllocations: [{ nodeId: nodes[0].id, gpuIds: [4, 5] }],
     priority: 80,
-    timeLimit: '4:00:00',
-    timeUsed: '1:23:45',
-    partition: 'gpu',
+    timeLimit: "4:00:00",
+    timeUsed: "1:23:45",
+    partition: "gpu",
     color: colors[colorIndex++ % colors.length],
   });
 
@@ -78,16 +92,16 @@ const generateSlurmJobs = (nodes: DGXNode[]): SlurmJob[] => {
   if (nodes.length >= 2) {
     jobs.push({
       id: jobId++,
-      name: 'debug_session',
-      user: 'dev_user',
-      state: 'RUNNING',
+      name: "debug_session",
+      user: "dev_user",
+      state: "RUNNING",
       nodeAllocations: [
         { nodeId: nodes[1]?.id || nodes[0].id, gpuIds: [6, 7] },
       ],
       priority: 50,
-      timeLimit: '8:00:00',
-      timeUsed: '0:45:00',
-      partition: 'interactive',
+      timeLimit: "8:00:00",
+      timeUsed: "0:45:00",
+      partition: "interactive",
       color: colors[colorIndex++ % colors.length],
     });
   }
@@ -95,27 +109,27 @@ const generateSlurmJobs = (nodes: DGXNode[]): SlurmJob[] => {
   // Pending jobs
   jobs.push({
     id: jobId++,
-    name: 'large_scale_train',
-    user: 'researcher2',
-    state: 'PENDING',
+    name: "large_scale_train",
+    user: "researcher2",
+    state: "PENDING",
     nodeAllocations: [],
     priority: 120,
-    timeLimit: '48:00:00',
-    timeUsed: '0:00:00',
-    partition: 'gpu',
+    timeLimit: "48:00:00",
+    timeUsed: "0:00:00",
+    partition: "gpu",
     color: colors[colorIndex++ % colors.length],
   });
 
   jobs.push({
     id: jobId++,
-    name: 'benchmark_test',
-    user: 'sysadmin',
-    state: 'PENDING',
+    name: "benchmark_test",
+    user: "sysadmin",
+    state: "PENDING",
     nodeAllocations: [],
     priority: 90,
-    timeLimit: '2:00:00',
-    timeUsed: '0:00:00',
-    partition: 'test',
+    timeLimit: "2:00:00",
+    timeUsed: "0:00:00",
+    partition: "test",
     color: colors[colorIndex++ % colors.length],
   });
 
@@ -124,29 +138,32 @@ const generateSlurmJobs = (nodes: DGXNode[]): SlurmJob[] => {
 
 export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
   nodes,
-  className = '',
+  className = "",
 }) => {
   const [selectedJob, setSelectedJob] = useState<SlurmJob | null>(null);
 
   const jobs = useMemo(() => generateSlurmJobs(nodes), [nodes]);
 
-  const runningJobs = jobs.filter(j => j.state === 'RUNNING');
-  const pendingJobs = jobs.filter(j => j.state === 'PENDING');
+  const runningJobs = jobs.filter((j) => j.state === "RUNNING");
+  const pendingJobs = jobs.filter((j) => j.state === "PENDING");
 
   // Get job for a specific GPU
-  const getJobForGPU = (nodeId: string, gpuId: number): SlurmJob | undefined => {
-    return runningJobs.find(job =>
+  const getJobForGPU = (
+    nodeId: string,
+    gpuId: number,
+  ): SlurmJob | undefined => {
+    return runningJobs.find((job) =>
       job.nodeAllocations.some(
-        alloc => alloc.nodeId === nodeId && alloc.gpuIds.includes(gpuId)
-      )
+        (alloc) => alloc.nodeId === nodeId && alloc.gpuIds.includes(gpuId),
+      ),
     );
   };
 
   // Calculate node utilization
   const getNodeUtilization = (node: DGXNode) => {
     let allocatedGPUs = 0;
-    runningJobs.forEach(job => {
-      job.nodeAllocations.forEach(alloc => {
+    runningJobs.forEach((job) => {
+      job.nodeAllocations.forEach((alloc) => {
         if (alloc.nodeId === node.id) {
           allocatedGPUs += alloc.gpuIds.length;
         }
@@ -161,13 +178,13 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
 
   const getStateIcon = (state: string) => {
     switch (state) {
-      case 'RUNNING':
+      case "RUNNING":
         return <Play className="w-4 h-4 text-green-400" />;
-      case 'PENDING':
+      case "PENDING":
         return <Clock className="w-4 h-4 text-yellow-400" />;
-      case 'COMPLETING':
+      case "COMPLETING":
         return <CheckCircle className="w-4 h-4 text-blue-400" />;
-      case 'SUSPENDED':
+      case "SUSPENDED":
         return <AlertCircle className="w-4 h-4 text-orange-400" />;
       default:
         return null;
@@ -175,7 +192,9 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
   };
 
   return (
-    <div className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}>
+    <div
+      className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}
+    >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Server className="w-5 h-5 text-nvidia-green" />
@@ -206,13 +225,20 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                   <Server className="w-4 h-4 text-gray-400" />
-                  <span className="text-sm font-medium text-gray-200">{node.hostname}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded ${
-                    node.slurmState === 'alloc' ? 'bg-green-900 text-green-200' :
-                    node.slurmState === 'idle' ? 'bg-gray-700 text-gray-300' :
-                    node.slurmState === 'drain' ? 'bg-yellow-900 text-yellow-200' :
-                    'bg-red-900 text-red-200'
-                  }`}>
+                  <span className="text-sm font-medium text-gray-200">
+                    {node.hostname}
+                  </span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded ${
+                      node.slurmState === "alloc"
+                        ? "bg-green-900 text-green-200"
+                        : node.slurmState === "idle"
+                          ? "bg-gray-700 text-gray-300"
+                          : node.slurmState === "drain"
+                            ? "bg-yellow-900 text-yellow-200"
+                            : "bg-red-900 text-red-200"
+                    }`}
+                  >
                     {node.slurmState}
                   </span>
                 </div>
@@ -232,16 +258,18 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
                       key={gpu.id}
                       onClick={() => job && setSelectedJob(job)}
                       className={`relative p-2 rounded-lg cursor-pointer transition-all ${
-                        job ? 'hover:ring-2 hover:ring-white' : ''
-                      } ${isSelected ? 'ring-2 ring-white' : ''}`}
+                        job ? "hover:ring-2 hover:ring-white" : ""
+                      } ${isSelected ? "ring-2 ring-white" : ""}`}
                       style={{
-                        backgroundColor: job ? job.color : '#374151',
+                        backgroundColor: job ? job.color : "#374151",
                         opacity: job ? 1 : 0.5,
                       }}
                     >
                       <div className="flex flex-col items-center">
                         <Cpu className="w-4 h-4 text-white mb-1" />
-                        <span className="text-xs font-medium text-white">GPU {gpu.id}</span>
+                        <span className="text-xs font-medium text-white">
+                          GPU {gpu.id}
+                        </span>
                         {job && (
                           <span className="text-xs text-white/80 truncate w-full text-center mt-0.5">
                             {job.name.slice(0, 8)}
@@ -281,19 +309,29 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
                 key={job.id}
                 onClick={() => setSelectedJob(job)}
                 className={`p-2 rounded-lg cursor-pointer transition-colors ${
-                  selectedJob?.id === job.id ? 'bg-gray-600' : 'bg-gray-900 hover:bg-gray-700'
+                  selectedJob?.id === job.id
+                    ? "bg-gray-600"
+                    : "bg-gray-900 hover:bg-gray-700"
                 }`}
                 style={{ borderLeft: `4px solid ${job.color}` }}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-200">{job.name}</span>
+                  <span className="text-sm font-medium text-gray-200">
+                    {job.name}
+                  </span>
                   <span className="text-xs text-gray-400">#{job.id}</span>
                 </div>
                 <div className="flex items-center gap-2 mt-1 text-xs text-gray-400">
                   <Users className="w-3 h-3" />
                   <span>{job.user}</span>
                   <span>|</span>
-                  <span>{job.nodeAllocations.reduce((sum, a) => sum + a.gpuIds.length, 0)} GPUs</span>
+                  <span>
+                    {job.nodeAllocations.reduce(
+                      (sum, a) => sum + a.gpuIds.length,
+                      0,
+                    )}{" "}
+                    GPUs
+                  </span>
                   <span>|</span>
                   <span>{job.timeUsed}</span>
                 </div>
@@ -316,7 +354,9 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
                 style={{ borderLeft: `4px solid ${job.color}` }}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-200">{job.name}</span>
+                  <span className="text-sm font-medium text-gray-200">
+                    {job.name}
+                  </span>
                   <span className="text-xs text-gray-400">#{job.id}</span>
                 </div>
                 <div className="flex items-center gap-2 mt-1 text-xs text-gray-400">
@@ -335,8 +375,13 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
 
       {/* Selected Job Details */}
       {selectedJob && (
-        <div className="mt-4 p-3 bg-gray-900 rounded-lg border-l-4" style={{ borderColor: selectedJob.color }}>
-          <h4 className="text-sm font-semibold text-gray-300 mb-2">Job Details</h4>
+        <div
+          className="mt-4 p-3 bg-gray-900 rounded-lg border-l-4"
+          style={{ borderColor: selectedJob.color }}
+        >
+          <h4 className="text-sm font-semibold text-gray-300 mb-2">
+            Job Details
+          </h4>
           <div className="grid grid-cols-3 gap-4 text-xs">
             <div>
               <span className="text-gray-500">Job ID:</span>
@@ -359,7 +404,9 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
             </div>
             <div>
               <span className="text-gray-500">Partition:</span>
-              <span className="text-gray-300 ml-2">{selectedJob.partition}</span>
+              <span className="text-gray-300 ml-2">
+                {selectedJob.partition}
+              </span>
             </div>
             <div>
               <span className="text-gray-500">Priority:</span>
@@ -367,7 +414,9 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
             </div>
             <div>
               <span className="text-gray-500">Time Limit:</span>
-              <span className="text-gray-300 ml-2">{selectedJob.timeLimit}</span>
+              <span className="text-gray-300 ml-2">
+                {selectedJob.timeLimit}
+              </span>
             </div>
             <div>
               <span className="text-gray-500">Time Used:</span>
@@ -376,7 +425,10 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
             <div>
               <span className="text-gray-500">GPUs:</span>
               <span className="text-gray-300 ml-2">
-                {selectedJob.nodeAllocations.reduce((sum, a) => sum + a.gpuIds.length, 0)}
+                {selectedJob.nodeAllocations.reduce(
+                  (sum, a) => sum + a.gpuIds.length,
+                  0,
+                )}
               </span>
             </div>
           </div>
@@ -384,11 +436,16 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
           {/* Node Allocations */}
           {selectedJob.nodeAllocations.length > 0 && (
             <div className="mt-2 pt-2 border-t border-gray-700">
-              <span className="text-xs text-gray-500">Allocated Resources:</span>
+              <span className="text-xs text-gray-500">
+                Allocated Resources:
+              </span>
               <div className="flex flex-wrap gap-2 mt-1">
                 {selectedJob.nodeAllocations.map((alloc, idx) => (
-                  <span key={idx} className="text-xs bg-gray-800 px-2 py-1 rounded text-gray-300">
-                    {alloc.nodeId}: GPU[{alloc.gpuIds.join(', ')}]
+                  <span
+                    key={idx}
+                    className="text-xs bg-gray-800 px-2 py-1 rounded text-gray-300"
+                  >
+                    {alloc.nodeId}: GPU[{alloc.gpuIds.join(", ")}]
                   </span>
                 ))}
               </div>
@@ -400,9 +457,13 @@ export const SlurmJobVisualizer: React.FC<SlurmJobVisualizerProps> = ({
       {/* Slurm Commands */}
       <div className="mt-4 p-3 bg-gray-900 rounded-lg font-mono text-xs">
         <div className="text-gray-500"># View job allocation:</div>
-        <div className="text-cyan-400">$ squeue -o "%i %j %u %t %P %D %C %b"</div>
+        <div className="text-cyan-400">
+          $ squeue -o "%i %j %u %t %P %D %C %b"
+        </div>
         <div className="text-gray-500 mt-2"># Show GRES usage:</div>
-        <div className="text-cyan-400">$ scontrol show node | grep -A5 "Gres"</div>
+        <div className="text-cyan-400">
+          $ scontrol show node | grep -A5 "Gres"
+        </div>
       </div>
     </div>
   );

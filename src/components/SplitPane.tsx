@@ -3,14 +3,14 @@
  * Renders a resizable split pane layout for multiple terminal views
  */
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import {
   type TerminalSplitState,
   type SplitDirection,
   flattenLayout,
   canAddPane,
   canClosePane,
-} from '../utils/terminalSplitManager';
+} from "../utils/terminalSplitManager";
 
 interface SplitPaneProps {
   state: TerminalSplitState;
@@ -54,35 +54,35 @@ export function SplitPane({
     };
 
     updateSize();
-    window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
+    window.addEventListener("resize", updateSize);
+    return () => window.removeEventListener("resize", updateSize);
   }, []);
 
   const flatPanes = flattenLayout(
     state,
     containerSize.width || containerWidth,
-    containerSize.height || containerHeight
+    containerSize.height || containerHeight,
   );
 
   const handlePaneClick = useCallback(
     (paneId: string) => {
       onSelectPane(paneId);
     },
-    [onSelectPane]
+    [onSelectPane],
   );
 
   const handleSplitHorizontal = useCallback(
     (paneId: string) => {
-      onSplit(paneId, 'horizontal');
+      onSplit(paneId, "horizontal");
     },
-    [onSplit]
+    [onSplit],
   );
 
   const handleSplitVertical = useCallback(
     (paneId: string) => {
-      onSplit(paneId, 'vertical');
+      onSplit(paneId, "vertical");
     },
-    [onSplit]
+    [onSplit],
   );
 
   return (
@@ -95,8 +95,8 @@ export function SplitPane({
           key={pane.id}
           className={`
             absolute transition-shadow duration-150
-            ${pane.isActive ? 'z-10' : 'z-0'}
-            ${pane.isActive ? 'ring-2 ring-green-500' : ''}
+            ${pane.isActive ? "z-10" : "z-0"}
+            ${pane.isActive ? "ring-2 ring-green-500" : ""}
           `}
           style={{
             left: `${(pane.bounds.x / (containerSize.width || containerWidth)) * 100}%`,
@@ -127,8 +127,18 @@ export function SplitPane({
                   title="Split horizontal"
                   aria-label="Split pane horizontally"
                 >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M4 6h16M4 12h16M4 18h16"
+                    />
                   </svg>
                 </button>
               )}
@@ -144,8 +154,18 @@ export function SplitPane({
                   title="Split vertical"
                   aria-label="Split pane vertically"
                 >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 4v16M15 4v16" />
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M9 4v16M15 4v16"
+                    />
                   </svg>
                 </button>
               )}
@@ -161,8 +181,18 @@ export function SplitPane({
                   title="Close pane"
                   aria-label="Close pane"
                 >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M6 18L18 6M6 6l12 12"
+                    />
                   </svg>
                 </button>
               )}
@@ -173,7 +203,7 @@ export function SplitPane({
           <div
             className={`
               absolute inset-0 pointer-events-none border
-              ${pane.isActive ? 'border-green-500' : 'border-gray-700'}
+              ${pane.isActive ? "border-green-500" : "border-gray-700"}
             `}
           />
         </div>
@@ -201,7 +231,7 @@ interface SplitDividerProps {
 export function SplitDivider({
   direction,
   onDrag,
-  className = '',
+  className = "",
 }: SplitDividerProps): React.ReactElement {
   const [dragging, setDragging] = useState(false);
   const startPosRef = useRef(0);
@@ -210,16 +240,16 @@ export function SplitDivider({
     (e: React.MouseEvent) => {
       e.preventDefault();
       setDragging(true);
-      startPosRef.current = direction === 'horizontal' ? e.clientY : e.clientX;
+      startPosRef.current = direction === "horizontal" ? e.clientY : e.clientX;
     },
-    [direction]
+    [direction],
   );
 
   useEffect(() => {
     if (!dragging) return;
 
     const handleMouseMove = (e: MouseEvent) => {
-      const currentPos = direction === 'horizontal' ? e.clientY : e.clientX;
+      const currentPos = direction === "horizontal" ? e.clientY : e.clientX;
       const delta = currentPos - startPosRef.current;
       onDrag(delta);
       startPosRef.current = currentPos;
@@ -229,20 +259,20 @@ export function SplitDivider({
       setDragging(false);
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
 
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
     };
   }, [dragging, direction, onDrag]);
 
   return (
     <div
       className={`
-        ${direction === 'horizontal' ? 'h-1 w-full cursor-row-resize' : 'w-1 h-full cursor-col-resize'}
-        ${dragging ? 'bg-green-500' : 'bg-gray-600 hover:bg-green-500'}
+        ${direction === "horizontal" ? "h-1 w-full cursor-row-resize" : "w-1 h-full cursor-col-resize"}
+        ${dragging ? "bg-green-500" : "bg-gray-600 hover:bg-green-500"}
         transition-colors duration-150
         ${className}
       `}

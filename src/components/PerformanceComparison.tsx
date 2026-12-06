@@ -5,7 +5,7 @@
  * Useful for identifying underperforming GPUs or system issues.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo } from "react";
 import {
   BarChart,
   Bar,
@@ -17,13 +17,18 @@ import {
   ResponsiveContainer,
   ReferenceLine,
   Cell,
-} from 'recharts';
-import type { DGXNode } from '@/types/hardware';
-import { AlertTriangle, CheckCircle, TrendingUp, TrendingDown } from 'lucide-react';
+} from "recharts";
+import type { DGXNode } from "@/types/hardware";
+import {
+  AlertTriangle,
+  CheckCircle,
+  TrendingUp,
+  TrendingDown,
+} from "lucide-react";
 
 interface PerformanceComparisonProps {
   nodes: DGXNode[];
-  metricType?: 'bandwidth' | 'compute' | 'memory' | 'power';
+  metricType?: "bandwidth" | "compute" | "memory" | "power";
   className?: string;
 }
 
@@ -38,27 +43,27 @@ interface ExpectedBaselines {
 
 const baselines: ExpectedBaselines = {
   bandwidth: {
-    label: 'NVLink Bandwidth',
+    label: "NVLink Bandwidth",
     expected: 600, // GB/s for NVLink 4.0
-    unit: 'GB/s',
+    unit: "GB/s",
     tolerance: 10,
   },
   compute: {
-    label: 'GPU Compute',
+    label: "GPU Compute",
     expected: 100, // % utilization achievable
-    unit: '%',
+    unit: "%",
     tolerance: 15,
   },
   memory: {
-    label: 'Memory Bandwidth',
+    label: "Memory Bandwidth",
     expected: 2039, // GB/s for A100
-    unit: 'GB/s',
+    unit: "GB/s",
     tolerance: 10,
   },
   power: {
-    label: 'Power Efficiency',
+    label: "Power Efficiency",
     expected: 400, // Watts at full load
-    unit: 'W',
+    unit: "W",
     tolerance: 5,
   },
 };
@@ -73,7 +78,7 @@ const generatePerformanceData = (nodes: DGXNode[], metricType: string) => {
     actual: number;
     expected: number;
     efficiency: number;
-    status: 'good' | 'warning' | 'critical';
+    status: "good" | "warning" | "critical";
   }> = [];
 
   nodes.forEach((node) => {
@@ -83,23 +88,28 @@ const generatePerformanceData = (nodes: DGXNode[], metricType: string) => {
       let expected = baseline.expected;
 
       switch (metricType) {
-        case 'bandwidth': {
+        case "bandwidth": {
           // NVLink bandwidth based on active links
-          const activeLinks = gpu.nvlinks.filter(l => l.status === 'Active').length;
-          actual = (activeLinks / gpu.nvlinks.length) * baseline.expected * (0.9 + Math.random() * 0.15);
+          const activeLinks = gpu.nvlinks.filter(
+            (l) => l.status === "Active",
+          ).length;
+          actual =
+            (activeLinks / gpu.nvlinks.length) *
+            baseline.expected *
+            (0.9 + Math.random() * 0.15);
           break;
         }
-        case 'compute':
+        case "compute":
           // Use actual utilization
           actual = gpu.utilization;
           break;
-        case 'memory':
+        case "memory":
           // Memory bandwidth estimate based on usage
           actual = baseline.expected * (0.85 + Math.random() * 0.2);
-          if (gpu.healthStatus === 'Warning') actual *= 0.8;
-          if (gpu.healthStatus === 'Critical') actual *= 0.5;
+          if (gpu.healthStatus === "Warning") actual *= 0.8;
+          if (gpu.healthStatus === "Critical") actual *= 0.5;
           break;
-        case 'power':
+        case "power":
           actual = gpu.powerDraw;
           expected = gpu.powerLimit;
           break;
@@ -110,19 +120,19 @@ const generatePerformanceData = (nodes: DGXNode[], metricType: string) => {
       const efficiency = (actual / expected) * 100;
       const deviation = Math.abs(100 - efficiency);
 
-      let status: 'good' | 'warning' | 'critical' = 'good';
-      if (metricType === 'power') {
+      let status: "good" | "warning" | "critical" = "good";
+      if (metricType === "power") {
         // For power, being at or below limit is good
-        if (actual > expected) status = 'critical';
-        else if (actual > expected * 0.95) status = 'warning';
+        if (actual > expected) status = "critical";
+        else if (actual > expected * 0.95) status = "warning";
       } else {
         // For other metrics, being below expected is concerning
-        if (deviation > baseline.tolerance * 2) status = 'critical';
-        else if (deviation > baseline.tolerance) status = 'warning';
+        if (deviation > baseline.tolerance * 2) status = "critical";
+        else if (deviation > baseline.tolerance) status = "warning";
       }
 
       data.push({
-        name: `${node.id.replace('dgx-', 'N')}-G${gpu.id}`,
+        name: `${node.id.replace("dgx-", "N")}-G${gpu.id}`,
         nodeId: node.id,
         gpuId: gpu.id,
         actual: Math.round(actual * 10) / 10,
@@ -138,36 +148,45 @@ const generatePerformanceData = (nodes: DGXNode[], metricType: string) => {
 
 export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
   nodes,
-  metricType = 'bandwidth',
-  className = '',
+  metricType = "bandwidth",
+  className = "",
 }) => {
   const baseline = baselines[metricType];
-  const data = useMemo(() => generatePerformanceData(nodes, metricType), [nodes, metricType]);
+  const data = useMemo(
+    () => generatePerformanceData(nodes, metricType),
+    [nodes, metricType],
+  );
 
   // Calculate summary stats
   const stats = useMemo(() => {
     if (data.length === 0) return null;
-    const efficiencies = data.map(d => d.efficiency);
-    const issues = data.filter(d => d.status !== 'good');
+    const efficiencies = data.map((d) => d.efficiency);
+    const issues = data.filter((d) => d.status !== "good");
     return {
-      avgEfficiency: efficiencies.reduce((a, b) => a + b, 0) / efficiencies.length,
+      avgEfficiency:
+        efficiencies.reduce((a, b) => a + b, 0) / efficiencies.length,
       minEfficiency: Math.min(...efficiencies),
       maxEfficiency: Math.max(...efficiencies),
       issueCount: issues.length,
-      criticalCount: data.filter(d => d.status === 'critical').length,
+      criticalCount: data.filter((d) => d.status === "critical").length,
     };
   }, [data]);
 
   const getBarColor = (status: string) => {
     switch (status) {
-      case 'critical': return '#EF4444';
-      case 'warning': return '#F59E0B';
-      default: return '#76B900';
+      case "critical":
+        return "#EF4444";
+      case "warning":
+        return "#F59E0B";
+      default:
+        return "#76B900";
     }
   };
 
   return (
-    <div className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}>
+    <div
+      className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}
+    >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <TrendingUp className="w-5 h-5 text-nvidia-green" />
@@ -181,9 +200,13 @@ export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
             {stats.issueCount > 0 ? (
               <div className="flex items-center gap-1 text-yellow-400 text-sm">
                 <AlertTriangle className="w-4 h-4" />
-                <span>{stats.issueCount} issue{stats.issueCount > 1 ? 's' : ''}</span>
+                <span>
+                  {stats.issueCount} issue{stats.issueCount > 1 ? "s" : ""}
+                </span>
                 {stats.criticalCount > 0 && (
-                  <span className="text-red-400">({stats.criticalCount} critical)</span>
+                  <span className="text-red-400">
+                    ({stats.criticalCount} critical)
+                  </span>
                 )}
               </div>
             ) : (
@@ -201,19 +224,24 @@ export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
         <div className="bg-gray-900 rounded-lg p-3">
           <div className="text-gray-400 text-xs mb-1">Expected</div>
           <div className="text-lg font-bold text-gray-300">
-            {baseline.expected} <span className="text-sm font-normal">{baseline.unit}</span>
+            {baseline.expected}{" "}
+            <span className="text-sm font-normal">{baseline.unit}</span>
           </div>
         </div>
         <div className="bg-gray-900 rounded-lg p-3">
           <div className="text-gray-400 text-xs mb-1">Avg Efficiency</div>
-          <div className={`text-lg font-bold ${(stats?.avgEfficiency ?? 0) >= 90 ? 'text-green-400' : (stats?.avgEfficiency ?? 0) >= 80 ? 'text-yellow-400' : 'text-red-400'}`}>
-            {stats?.avgEfficiency.toFixed(1) ?? '--'} <span className="text-sm font-normal">%</span>
+          <div
+            className={`text-lg font-bold ${(stats?.avgEfficiency ?? 0) >= 90 ? "text-green-400" : (stats?.avgEfficiency ?? 0) >= 80 ? "text-yellow-400" : "text-red-400"}`}
+          >
+            {stats?.avgEfficiency.toFixed(1) ?? "--"}{" "}
+            <span className="text-sm font-normal">%</span>
           </div>
         </div>
         <div className="bg-gray-900 rounded-lg p-3">
           <div className="text-gray-400 text-xs mb-1">Min Efficiency</div>
           <div className="text-lg font-bold text-gray-300">
-            {stats?.minEfficiency.toFixed(1) ?? '--'} <span className="text-sm font-normal">%</span>
+            {stats?.minEfficiency.toFixed(1) ?? "--"}{" "}
+            <span className="text-sm font-normal">%</span>
           </div>
         </div>
         <div className="bg-gray-900 rounded-lg p-3">
@@ -227,47 +255,58 @@ export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
       {/* Chart */}
       {data.length > 0 ? (
         <ResponsiveContainer width="100%" height={300}>
-          <BarChart data={data} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+          <BarChart
+            data={data}
+            margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
             <XAxis
               dataKey="name"
               stroke="#9CA3AF"
-              tick={{ fill: '#9CA3AF', fontSize: 10 }}
+              tick={{ fill: "#9CA3AF", fontSize: 10 }}
               angle={-45}
               textAnchor="end"
               height={60}
             />
             <YAxis
               stroke="#9CA3AF"
-              tick={{ fill: '#9CA3AF', fontSize: 12 }}
-              domain={[0, 'auto']}
+              tick={{ fill: "#9CA3AF", fontSize: 12 }}
+              domain={[0, "auto"]}
               label={{
                 value: baseline.unit,
                 angle: -90,
-                position: 'insideLeft',
-                style: { fill: '#9CA3AF' },
+                position: "insideLeft",
+                style: { fill: "#9CA3AF" },
               }}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#1F2937',
-                border: '1px solid #374151',
-                borderRadius: '0.5rem',
+                backgroundColor: "#1F2937",
+                border: "1px solid #374151",
+                borderRadius: "0.5rem",
               }}
-              labelStyle={{ color: '#E5E7EB' }}
-              formatter={(value: number, name: string, props: { payload?: { efficiency?: number } }) => {
-                if (name === 'actual' && props.payload?.efficiency !== undefined) {
+              labelStyle={{ color: "#E5E7EB" }}
+              formatter={(
+                value: number,
+                name: string,
+                props: { payload?: { efficiency?: number } },
+              ) => {
+                if (
+                  name === "actual" &&
+                  props.payload?.efficiency !== undefined
+                ) {
                   return [
                     <span key="value">
-                      {value} {baseline.unit} ({props.payload.efficiency}% of expected)
+                      {value} {baseline.unit} ({props.payload.efficiency}% of
+                      expected)
                     </span>,
-                    'Actual'
+                    "Actual",
                   ];
                 }
                 return [value, name];
               }}
             />
-            <Legend wrapperStyle={{ color: '#9CA3AF' }} />
+            <Legend wrapperStyle={{ color: "#9CA3AF" }} />
 
             {/* Expected line */}
             <ReferenceLine
@@ -275,9 +314,9 @@ export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
               stroke="#76B900"
               strokeDasharray="5 5"
               label={{
-                value: 'Expected',
-                position: 'right',
-                fill: '#76B900',
+                value: "Expected",
+                position: "right",
+                fill: "#76B900",
                 fontSize: 11,
               }}
             />
@@ -310,36 +349,58 @@ export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
       {/* Issues table */}
       {stats && stats.issueCount > 0 && (
         <div className="mt-4">
-          <h4 className="text-sm font-semibold text-gray-300 mb-2">Performance Issues</h4>
+          <h4 className="text-sm font-semibold text-gray-300 mb-2">
+            Performance Issues
+          </h4>
           <div className="bg-gray-900 rounded-lg overflow-hidden">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-700">
-                  <th className="px-3 py-2 text-left text-gray-400 font-medium">GPU</th>
-                  <th className="px-3 py-2 text-left text-gray-400 font-medium">Actual</th>
-                  <th className="px-3 py-2 text-left text-gray-400 font-medium">Expected</th>
-                  <th className="px-3 py-2 text-left text-gray-400 font-medium">Efficiency</th>
-                  <th className="px-3 py-2 text-left text-gray-400 font-medium">Status</th>
+                  <th className="px-3 py-2 text-left text-gray-400 font-medium">
+                    GPU
+                  </th>
+                  <th className="px-3 py-2 text-left text-gray-400 font-medium">
+                    Actual
+                  </th>
+                  <th className="px-3 py-2 text-left text-gray-400 font-medium">
+                    Expected
+                  </th>
+                  <th className="px-3 py-2 text-left text-gray-400 font-medium">
+                    Efficiency
+                  </th>
+                  <th className="px-3 py-2 text-left text-gray-400 font-medium">
+                    Status
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {data.filter(d => d.status !== 'good').map((item, index) => (
-                  <tr key={index} className="border-b border-gray-800">
-                    <td className="px-3 py-2 text-gray-300">{item.name}</td>
-                    <td className="px-3 py-2 text-gray-300">{item.actual} {baseline.unit}</td>
-                    <td className="px-3 py-2 text-gray-400">{item.expected} {baseline.unit}</td>
-                    <td className="px-3 py-2 text-gray-300">{item.efficiency}%</td>
-                    <td className="px-3 py-2">
-                      <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                        item.status === 'critical'
-                          ? 'bg-red-900 text-red-200'
-                          : 'bg-yellow-900 text-yellow-200'
-                      }`}>
-                        {item.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {data
+                  .filter((d) => d.status !== "good")
+                  .map((item, index) => (
+                    <tr key={index} className="border-b border-gray-800">
+                      <td className="px-3 py-2 text-gray-300">{item.name}</td>
+                      <td className="px-3 py-2 text-gray-300">
+                        {item.actual} {baseline.unit}
+                      </td>
+                      <td className="px-3 py-2 text-gray-400">
+                        {item.expected} {baseline.unit}
+                      </td>
+                      <td className="px-3 py-2 text-gray-300">
+                        {item.efficiency}%
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs font-medium ${
+                            item.status === "critical"
+                              ? "bg-red-900 text-red-200"
+                              : "bg-yellow-900 text-yellow-200"
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
@@ -347,7 +408,8 @@ export const PerformanceComparison: React.FC<PerformanceComparisonProps> = ({
       )}
 
       <p className="mt-3 text-xs text-gray-500">
-        Comparing actual {baseline.label.toLowerCase()} against expected baseline. Tolerance: ±{baseline.tolerance}%
+        Comparing actual {baseline.label.toLowerCase()} against expected
+        baseline. Tolerance: ±{baseline.tolerance}%
       </p>
     </div>
   );

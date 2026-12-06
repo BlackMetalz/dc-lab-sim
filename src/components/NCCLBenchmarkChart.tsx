@@ -5,7 +5,7 @@
  * Shows GPU-to-GPU communication performance over time.
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Line,
   XAxis,
@@ -17,8 +17,8 @@ import {
   ReferenceLine,
   Area,
   ComposedChart,
-} from 'recharts';
-import { Activity, Zap, ArrowUpDown } from 'lucide-react';
+} from "recharts";
+import { Activity, Zap, ArrowUpDown } from "lucide-react";
 
 interface BenchmarkDataPoint {
   timestamp: number;
@@ -37,7 +37,24 @@ interface NCCLBenchmarkChartProps {
 
 // Simulated benchmark data generator for demo
 const generateBenchmarkData = (): BenchmarkDataPoint[] => {
-  const messageSizes = ['1B', '4B', '16B', '64B', '256B', '1KB', '4KB', '16KB', '64KB', '256KB', '1MB', '4MB', '16MB', '64MB', '128MB', '256MB'];
+  const messageSizes = [
+    "1B",
+    "4B",
+    "16B",
+    "64B",
+    "256B",
+    "1KB",
+    "4KB",
+    "16KB",
+    "64KB",
+    "256KB",
+    "1MB",
+    "4MB",
+    "16MB",
+    "64MB",
+    "128MB",
+    "256MB",
+  ];
   const data: BenchmarkDataPoint[] = [];
 
   messageSizes.forEach((size, index) => {
@@ -65,7 +82,7 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
   data: externalData,
   expectedBandwidth = 200, // GB/s for NVLink
   isRunning = false,
-  className = '',
+  className = "",
 }) => {
   const [data, setData] = useState<BenchmarkDataPoint[]>(externalData || []);
   const [showLatency, setShowLatency] = useState(false);
@@ -88,7 +105,7 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
   // Calculate stats
   const stats = useMemo(() => {
     if (data.length === 0) return null;
-    const bandwidths = data.map(d => d.bandwidth);
+    const bandwidths = data.map((d) => d.bandwidth);
     return {
       peak: Math.max(...bandwidths),
       avg: bandwidths.reduce((a, b) => a + b, 0) / bandwidths.length,
@@ -97,10 +114,12 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
   }, [data]);
 
   // Calculate efficiency
-  const efficiency = stats ? (stats.peak / expectedBandwidth * 100) : 0;
+  const efficiency = stats ? (stats.peak / expectedBandwidth) * 100 : 0;
 
   return (
-    <div className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}>
+    <div
+      className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}
+    >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <ArrowUpDown className="w-5 h-5 text-nvidia-green" />
@@ -124,7 +143,9 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
             </div>
             <div>
               <span className="text-gray-400">Efficiency: </span>
-              <span className={`font-medium ${efficiency >= 80 ? 'text-green-400' : efficiency >= 60 ? 'text-yellow-400' : 'text-red-400'}`}>
+              <span
+                className={`font-medium ${efficiency >= 80 ? "text-green-400" : efficiency >= 60 ? "text-yellow-400" : "text-red-400"}`}
+              >
                 {efficiency.toFixed(1)}%
               </span>
             </div>
@@ -138,8 +159,8 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
           onClick={() => setShowLatency(false)}
           className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
             !showLatency
-              ? 'bg-nvidia-green text-black'
-              : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              ? "bg-nvidia-green text-black"
+              : "bg-gray-700 text-gray-300 hover:bg-gray-600"
           }`}
         >
           <Zap className="w-4 h-4" />
@@ -149,8 +170,8 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
           onClick={() => setShowLatency(true)}
           className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
             showLatency
-              ? 'bg-nvidia-green text-black'
-              : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              ? "bg-nvidia-green text-black"
+              : "bg-gray-700 text-gray-300 hover:bg-gray-600"
           }`}
         >
           <Activity className="w-4 h-4" />
@@ -161,12 +182,15 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
       {/* Chart */}
       {data.length > 0 ? (
         <ResponsiveContainer width="100%" height={300}>
-          <ComposedChart data={data} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+          <ComposedChart
+            data={data}
+            margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
             <XAxis
               dataKey="messageSize"
               stroke="#9CA3AF"
-              tick={{ fill: '#9CA3AF', fontSize: 11 }}
+              tick={{ fill: "#9CA3AF", fontSize: 11 }}
               angle={-45}
               textAnchor="end"
               height={60}
@@ -174,13 +198,13 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
             <YAxis
               yAxisId="left"
               stroke="#9CA3AF"
-              tick={{ fill: '#9CA3AF', fontSize: 12 }}
+              tick={{ fill: "#9CA3AF", fontSize: 12 }}
               domain={[0, expectedBandwidth * 1.2]}
               label={{
-                value: showLatency ? 'Latency (μs)' : 'Bandwidth (GB/s)',
+                value: showLatency ? "Latency (μs)" : "Bandwidth (GB/s)",
                 angle: -90,
-                position: 'insideLeft',
-                style: { fill: '#9CA3AF' },
+                position: "insideLeft",
+                style: { fill: "#9CA3AF" },
               }}
             />
             {showLatency && (
@@ -188,29 +212,31 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
                 yAxisId="right"
                 orientation="right"
                 stroke="#9CA3AF"
-                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tick={{ fill: "#9CA3AF", fontSize: 12 }}
                 label={{
-                  value: 'Bandwidth (GB/s)',
+                  value: "Bandwidth (GB/s)",
                   angle: 90,
-                  position: 'insideRight',
-                  style: { fill: '#9CA3AF' },
+                  position: "insideRight",
+                  style: { fill: "#9CA3AF" },
                 }}
               />
             )}
             <Tooltip
               contentStyle={{
-                backgroundColor: '#1F2937',
-                border: '1px solid #374151',
-                borderRadius: '0.5rem',
+                backgroundColor: "#1F2937",
+                border: "1px solid #374151",
+                borderRadius: "0.5rem",
               }}
-              labelStyle={{ color: '#E5E7EB' }}
+              labelStyle={{ color: "#E5E7EB" }}
               formatter={(value: number, name: string) => {
-                if (name === 'bandwidth') return [`${value.toFixed(2)} GB/s`, 'Bandwidth'];
-                if (name === 'latency') return [`${value.toFixed(2)} μs`, 'Latency'];
+                if (name === "bandwidth")
+                  return [`${value.toFixed(2)} GB/s`, "Bandwidth"];
+                if (name === "latency")
+                  return [`${value.toFixed(2)} μs`, "Latency"];
                 return [value, name];
               }}
             />
-            <Legend wrapperStyle={{ color: '#9CA3AF' }} />
+            <Legend wrapperStyle={{ color: "#9CA3AF" }} />
 
             {/* Expected bandwidth reference line */}
             {!showLatency && (
@@ -221,8 +247,8 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
                 strokeDasharray="5 5"
                 label={{
                   value: `Expected: ${expectedBandwidth} GB/s`,
-                  position: 'right',
-                  fill: '#76B900',
+                  position: "right",
+                  fill: "#76B900",
                   fontSize: 11,
                 }}
               />
@@ -244,7 +270,7 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
               dataKey="bandwidth"
               stroke="#3B82F6"
               strokeWidth={2}
-              dot={{ fill: '#3B82F6', r: 3 }}
+              dot={{ fill: "#3B82F6", r: 3 }}
               name="bandwidth"
               isAnimationActive={false}
             />
@@ -257,7 +283,7 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
                 dataKey="latency"
                 stroke="#F59E0B"
                 strokeWidth={2}
-                dot={{ fill: '#F59E0B', r: 3 }}
+                dot={{ fill: "#F59E0B", r: 3 }}
                 name="latency"
                 isAnimationActive={false}
               />
@@ -279,25 +305,31 @@ export const NCCLBenchmarkChart: React.FC<NCCLBenchmarkChartProps> = ({
         <div className="bg-gray-900 rounded-lg p-3">
           <div className="text-gray-400 text-xs mb-1">Peak Bandwidth</div>
           <div className="text-xl font-bold text-blue-400">
-            {stats?.peak.toFixed(1) ?? '--'} <span className="text-sm font-normal">GB/s</span>
+            {stats?.peak.toFixed(1) ?? "--"}{" "}
+            <span className="text-sm font-normal">GB/s</span>
           </div>
         </div>
         <div className="bg-gray-900 rounded-lg p-3">
           <div className="text-gray-400 text-xs mb-1">Average Bandwidth</div>
           <div className="text-xl font-bold text-gray-300">
-            {stats?.avg.toFixed(1) ?? '--'} <span className="text-sm font-normal">GB/s</span>
+            {stats?.avg.toFixed(1) ?? "--"}{" "}
+            <span className="text-sm font-normal">GB/s</span>
           </div>
         </div>
         <div className="bg-gray-900 rounded-lg p-3">
           <div className="text-gray-400 text-xs mb-1">Bus Efficiency</div>
-          <div className={`text-xl font-bold ${efficiency >= 80 ? 'text-green-400' : efficiency >= 60 ? 'text-yellow-400' : 'text-red-400'}`}>
-            {efficiency.toFixed(1)} <span className="text-sm font-normal">%</span>
+          <div
+            className={`text-xl font-bold ${efficiency >= 80 ? "text-green-400" : efficiency >= 60 ? "text-yellow-400" : "text-red-400"}`}
+          >
+            {efficiency.toFixed(1)}{" "}
+            <span className="text-sm font-normal">%</span>
           </div>
         </div>
       </div>
 
       <p className="mt-3 text-xs text-gray-500">
-        Showing NCCL all_reduce bandwidth vs message size. Expected peak: {expectedBandwidth} GB/s (NVLink 4.0)
+        Showing NCCL all_reduce bandwidth vs message size. Expected peak:{" "}
+        {expectedBandwidth} GB/s (NVLink 4.0)
       </p>
     </div>
   );

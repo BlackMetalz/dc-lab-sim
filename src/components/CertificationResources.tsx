@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 import {
   DOMAIN_INFO,
   KEY_COMMANDS,
@@ -9,83 +9,89 @@ import {
   generateQuickRefSheet,
   type DomainId,
   type ExamTip,
-} from '../utils/certificationResources';
+} from "../utils/certificationResources";
 
 interface CertificationResourcesProps {
   onClose?: () => void;
 }
 
-type ViewMode = 'overview' | 'domain' | 'tips' | 'quickref' | 'docs';
+type ViewMode = "overview" | "domain" | "tips" | "quickref" | "docs";
 
-const DOMAIN_ORDER: DomainId[] = ['domain1', 'domain2', 'domain3', 'domain4', 'domain5'];
+const DOMAIN_ORDER: DomainId[] = [
+  "domain1",
+  "domain2",
+  "domain3",
+  "domain4",
+  "domain5",
+];
 
 const CATEGORY_COLORS: Record<string, string> = {
-  command: '#4CAF50',
-  concept: '#2196F3',
-  procedure: '#FF9800',
-  gotcha: '#F44336',
+  command: "#4CAF50",
+  concept: "#2196F3",
+  procedure: "#FF9800",
+  gotcha: "#F44336",
 };
 
 export const CertificationResources: React.FC<CertificationResourcesProps> = ({
   onClose,
 }) => {
-  const [viewMode, setViewMode] = useState<ViewMode>('overview');
+  const [viewMode, setViewMode] = useState<ViewMode>("overview");
   const [selectedDomain, setSelectedDomain] = useState<DomainId | null>(null);
 
   const handleDomainSelect = (domain: DomainId) => {
     setSelectedDomain(domain);
-    setViewMode('domain');
+    setViewMode("domain");
   };
 
   const handleCopyStudyGuide = () => {
     if (selectedDomain) {
       const guide = generateStudyGuide(selectedDomain);
       navigator.clipboard.writeText(guide);
-      alert('Study guide copied to clipboard!');
+      alert("Study guide copied to clipboard!");
     }
   };
 
   const handleCopyQuickRef = () => {
     const sheet = generateQuickRefSheet();
     navigator.clipboard.writeText(sheet);
-    alert('Quick reference sheet copied to clipboard!');
+    alert("Quick reference sheet copied to clipboard!");
   };
 
   // Navigation tabs
   const renderTabs = () => (
     <div style={styles.tabs}>
       <button
-        onClick={() => setViewMode('overview')}
+        onClick={() => setViewMode("overview")}
         style={{
           ...styles.tab,
-          ...(viewMode === 'overview' ? styles.tabActive : {}),
+          ...(viewMode === "overview" ? styles.tabActive : {}),
         }}
       >
         Overview
       </button>
       <button
-        onClick={() => setViewMode('tips')}
+        onClick={() => setViewMode("tips")}
         style={{
           ...styles.tab,
-          ...(viewMode === 'tips' ? styles.tabActive : {}),
+          ...(viewMode === "tips" ? styles.tabActive : {}),
         }}
       >
         Exam Tips
       </button>
       <button
-        onClick={() => setViewMode('quickref')}
+        onClick={() => setViewMode("quickref")}
         style={{
           ...styles.tab,
-          ...(viewMode === 'quickref' ? styles.tabActive : {}),
+          ...(viewMode === "quickref" ? styles.tabActive : {}),
         }}
       >
         Quick Reference
       </button>
       <button
-        onClick={() => setViewMode('docs')}
+        onClick={() => setViewMode("docs")}
         style={{
           ...styles.tab,
-          ...(viewMode === 'docs' ? styles.tabActive : {}),
+          ...(viewMode === "docs" ? styles.tabActive : {}),
         }}
       >
         Documentation
@@ -101,7 +107,7 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
         Click on a domain to view study materials, key commands, and tips.
       </p>
       <div style={styles.domainGrid}>
-        {DOMAIN_ORDER.map(domainId => {
+        {DOMAIN_ORDER.map((domainId) => {
           const domain = DOMAIN_INFO[domainId];
           return (
             <div
@@ -112,7 +118,7 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
               <div style={styles.domainHeader}>
                 <span style={styles.domainWeight}>{domain.weight}%</span>
                 <span style={styles.domainNumber}>
-                  {domainId.replace('domain', 'Domain ')}
+                  {domainId.replace("domain", "Domain ")}
                 </span>
               </div>
               <h4 style={styles.domainName}>{domain.name}</h4>
@@ -129,7 +135,7 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
       <div style={styles.weightChart}>
         <h4>Exam Weight Distribution</h4>
         <div style={styles.weightBar}>
-          {DOMAIN_ORDER.map(domainId => {
+          {DOMAIN_ORDER.map((domainId) => {
             const domain = DOMAIN_INFO[domainId];
             return (
               <div
@@ -168,12 +174,14 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
     if (!selectedDomain) return null;
     const domain = DOMAIN_INFO[selectedDomain];
     const commands = KEY_COMMANDS[selectedDomain];
-    const tips = getExamTips(selectedDomain).filter(t => t.domain === selectedDomain);
+    const tips = getExamTips(selectedDomain).filter(
+      (t) => t.domain === selectedDomain,
+    );
 
     return (
       <div style={styles.content}>
         <button
-          onClick={() => setViewMode('overview')}
+          onClick={() => setViewMode("overview")}
           style={styles.backButton}
         >
           &larr; Back to Overview
@@ -230,7 +238,7 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
 
         <div style={styles.section}>
           <h4 style={styles.sectionTitle}>Domain-Specific Tips</h4>
-          {tips.map(tip => (
+          {tips.map((tip) => (
             <TipCard key={tip.id} tip={tip} />
           ))}
         </div>
@@ -245,12 +253,12 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
   // Exam tips view
   const renderTips = () => {
     const allTips = getExamTips();
-    const generalTips = allTips.filter(t => t.domain === 'general');
+    const generalTips = allTips.filter((t) => t.domain === "general");
     const categoryGroups: Record<string, ExamTip[]> = {
-      concept: allTips.filter(t => t.category === 'concept'),
-      command: allTips.filter(t => t.category === 'command'),
-      procedure: allTips.filter(t => t.category === 'procedure'),
-      gotcha: allTips.filter(t => t.category === 'gotcha'),
+      concept: allTips.filter((t) => t.category === "concept"),
+      command: allTips.filter((t) => t.category === "command"),
+      procedure: allTips.filter((t) => t.category === "procedure"),
+      gotcha: allTips.filter((t) => t.category === "gotcha"),
     };
 
     return (
@@ -258,10 +266,10 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
         <h3 style={styles.sectionTitle}>Exam Tips & Pitfalls</h3>
 
         <div style={styles.tipCategory}>
-          <h4 style={{ ...styles.categoryTitle, color: '#888' }}>
+          <h4 style={{ ...styles.categoryTitle, color: "#888" }}>
             General Tips
           </h4>
-          {generalTips.map(tip => (
+          {generalTips.map((tip) => (
             <TipCard key={tip.id} tip={tip} />
           ))}
         </div>
@@ -277,8 +285,8 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
               {category.charAt(0).toUpperCase() + category.slice(1)} Tips
             </h4>
             {tips
-              .filter(t => t.domain !== 'general')
-              .map(tip => (
+              .filter((t) => t.domain !== "general")
+              .map((tip) => (
                 <TipCard key={tip.id} tip={tip} />
               ))}
           </div>
@@ -365,11 +373,11 @@ export const CertificationResources: React.FC<CertificationResourcesProps> = ({
 
       {renderTabs()}
 
-      {viewMode === 'overview' && renderOverview()}
-      {viewMode === 'domain' && renderDomainDetail()}
-      {viewMode === 'tips' && renderTips()}
-      {viewMode === 'quickref' && renderQuickRef()}
-      {viewMode === 'docs' && renderDocs()}
+      {viewMode === "overview" && renderOverview()}
+      {viewMode === "domain" && renderDomainDetail()}
+      {viewMode === "tips" && renderTips()}
+      {viewMode === "quickref" && renderQuickRef()}
+      {viewMode === "docs" && renderDocs()}
     </div>
   );
 };
@@ -381,12 +389,12 @@ const TipCard: React.FC<{ tip: ExamTip }> = ({ tip }) => (
       <span
         style={{
           ...styles.tipCategory,
-          backgroundColor: CATEGORY_COLORS[tip.category] || '#888',
+          backgroundColor: CATEGORY_COLORS[tip.category] || "#888",
         }}
       >
         {tip.category}
       </span>
-      {tip.domain !== 'general' && (
+      {tip.domain !== "general" && (
         <span style={styles.tipDomain}>
           {DOMAIN_INFO[tip.domain as DomainId]?.name || tip.domain}
         </span>
@@ -400,417 +408,417 @@ const TipCard: React.FC<{ tip: ExamTip }> = ({ tip }) => (
 
 // Helper function
 function getWeightColor(weight: number): string {
-  if (weight >= 30) return '#76b900';
-  if (weight >= 15) return '#2196F3';
-  if (weight >= 10) return '#FF9800';
-  return '#9E9E9E';
+  if (weight >= 30) return "#76b900";
+  if (weight >= 15) return "#2196F3";
+  if (weight >= 10) return "#FF9800";
+  return "#9E9E9E";
 }
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
-    backgroundColor: '#1e1e1e',
-    color: '#e0e0e0',
-    padding: '20px',
-    borderRadius: '8px',
-    maxWidth: '1000px',
-    margin: '0 auto',
-    fontFamily: 'system-ui, -apple-system, sans-serif',
+    backgroundColor: "#1e1e1e",
+    color: "#e0e0e0",
+    padding: "20px",
+    borderRadius: "8px",
+    maxWidth: "1000px",
+    margin: "0 auto",
+    fontFamily: "system-ui, -apple-system, sans-serif",
   },
   header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '20px',
-    borderBottom: '1px solid #444',
-    paddingBottom: '15px',
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "20px",
+    borderBottom: "1px solid #444",
+    paddingBottom: "15px",
   },
   title: {
     margin: 0,
-    color: '#76b900',
+    color: "#76b900",
   },
   closeButton: {
-    background: 'none',
-    border: 'none',
-    color: '#888',
-    fontSize: '24px',
-    cursor: 'pointer',
+    background: "none",
+    border: "none",
+    color: "#888",
+    fontSize: "24px",
+    cursor: "pointer",
   },
   tabs: {
-    display: 'flex',
-    gap: '8px',
-    marginBottom: '20px',
-    borderBottom: '1px solid #444',
-    paddingBottom: '10px',
+    display: "flex",
+    gap: "8px",
+    marginBottom: "20px",
+    borderBottom: "1px solid #444",
+    paddingBottom: "10px",
   },
   tab: {
-    padding: '10px 20px',
-    backgroundColor: 'transparent',
-    border: 'none',
-    color: '#888',
-    cursor: 'pointer',
-    borderRadius: '4px 4px 0 0',
-    transition: 'color 0.2s',
+    padding: "10px 20px",
+    backgroundColor: "transparent",
+    border: "none",
+    color: "#888",
+    cursor: "pointer",
+    borderRadius: "4px 4px 0 0",
+    transition: "color 0.2s",
   },
   tabActive: {
-    color: '#76b900',
-    borderBottom: '2px solid #76b900',
+    color: "#76b900",
+    borderBottom: "2px solid #76b900",
   },
   content: {
-    minHeight: '400px',
+    minHeight: "400px",
   },
   sectionTitle: {
-    color: '#76b900',
-    marginBottom: '10px',
+    color: "#76b900",
+    marginBottom: "10px",
   },
   subtitle: {
-    color: '#888',
-    marginBottom: '20px',
+    color: "#888",
+    marginBottom: "20px",
   },
   section: {
-    marginBottom: '30px',
+    marginBottom: "30px",
   },
   backButton: {
-    background: 'none',
-    border: '1px solid #555',
-    color: '#e0e0e0',
-    padding: '8px 16px',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    marginBottom: '20px',
+    background: "none",
+    border: "1px solid #555",
+    color: "#e0e0e0",
+    padding: "8px 16px",
+    borderRadius: "4px",
+    cursor: "pointer",
+    marginBottom: "20px",
   },
 
   // Domain grid
   domainGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-    gap: '15px',
-    marginBottom: '30px',
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+    gap: "15px",
+    marginBottom: "30px",
   },
   domainCard: {
-    backgroundColor: '#2a2a2a',
-    border: '1px solid #444',
-    borderRadius: '8px',
-    padding: '15px',
-    cursor: 'pointer',
-    transition: 'border-color 0.2s',
+    backgroundColor: "#2a2a2a",
+    border: "1px solid #444",
+    borderRadius: "8px",
+    padding: "15px",
+    cursor: "pointer",
+    transition: "border-color 0.2s",
   },
   domainHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '10px',
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "10px",
   },
   domainWeight: {
-    fontSize: '24px',
-    fontWeight: 'bold',
-    color: '#76b900',
+    fontSize: "24px",
+    fontWeight: "bold",
+    color: "#76b900",
   },
   domainNumber: {
-    color: '#888',
-    fontSize: '12px',
+    color: "#888",
+    fontSize: "12px",
   },
   domainName: {
-    margin: '0 0 10px 0',
-    color: '#fff',
-    fontSize: '16px',
+    margin: "0 0 10px 0",
+    color: "#fff",
+    fontSize: "16px",
   },
   domainDescription: {
-    color: '#aaa',
-    fontSize: '14px',
-    marginBottom: '10px',
+    color: "#aaa",
+    fontSize: "14px",
+    marginBottom: "10px",
   },
   domainStats: {
-    display: 'flex',
-    gap: '15px',
-    fontSize: '12px',
-    color: '#888',
+    display: "flex",
+    gap: "15px",
+    fontSize: "12px",
+    color: "#888",
   },
 
   // Weight chart
   weightChart: {
-    backgroundColor: '#2a2a2a',
-    padding: '15px',
-    borderRadius: '8px',
+    backgroundColor: "#2a2a2a",
+    padding: "15px",
+    borderRadius: "8px",
   },
   weightBar: {
-    display: 'flex',
-    height: '30px',
-    borderRadius: '4px',
-    overflow: 'hidden',
-    marginBottom: '10px',
+    display: "flex",
+    height: "30px",
+    borderRadius: "4px",
+    overflow: "hidden",
+    marginBottom: "10px",
   },
   weightSegment: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#fff',
-    fontSize: '12px',
-    fontWeight: 'bold',
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "#fff",
+    fontSize: "12px",
+    fontWeight: "bold",
   },
   weightLegend: {
-    display: 'flex',
-    gap: '15px',
-    justifyContent: 'center',
+    display: "flex",
+    gap: "15px",
+    justifyContent: "center",
   },
   legendItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '5px',
-    fontSize: '12px',
-    color: '#888',
+    display: "flex",
+    alignItems: "center",
+    gap: "5px",
+    fontSize: "12px",
+    color: "#888",
   },
   legendColor: {
-    width: '12px',
-    height: '12px',
-    borderRadius: '2px',
+    width: "12px",
+    height: "12px",
+    borderRadius: "2px",
   },
 
   // Domain detail
   domainDetailHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '15px',
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "15px",
   },
   domainDetailTitle: {
     margin: 0,
-    color: '#fff',
+    color: "#fff",
   },
   weightBadge: {
-    backgroundColor: '#76b900',
-    color: '#fff',
-    padding: '4px 12px',
-    borderRadius: '4px',
-    fontSize: '14px',
-    fontWeight: 'bold',
+    backgroundColor: "#76b900",
+    color: "#fff",
+    padding: "4px 12px",
+    borderRadius: "4px",
+    fontSize: "14px",
+    fontWeight: "bold",
   },
   objectiveList: {
-    listStyle: 'none',
+    listStyle: "none",
     padding: 0,
     margin: 0,
   },
   objectiveItem: {
-    padding: '10px 15px',
-    backgroundColor: '#333',
-    marginBottom: '5px',
-    borderRadius: '4px',
-    paddingLeft: '30px',
-    position: 'relative' as const,
+    padding: "10px 15px",
+    backgroundColor: "#333",
+    marginBottom: "5px",
+    borderRadius: "4px",
+    paddingLeft: "30px",
+    position: "relative" as const,
   },
 
   // Command cards
   commandCard: {
-    backgroundColor: '#2a2a2a',
-    border: '1px solid #444',
-    borderRadius: '8px',
-    padding: '15px',
-    marginBottom: '15px',
+    backgroundColor: "#2a2a2a",
+    border: "1px solid #444",
+    borderRadius: "8px",
+    padding: "15px",
+    marginBottom: "15px",
   },
   commandHeader: {
-    marginBottom: '10px',
+    marginBottom: "10px",
   },
   commandName: {
-    backgroundColor: '#333',
-    padding: '4px 8px',
-    borderRadius: '4px',
-    fontSize: '16px',
-    color: '#76b900',
+    backgroundColor: "#333",
+    padding: "4px 8px",
+    borderRadius: "4px",
+    fontSize: "16px",
+    color: "#76b900",
   },
   commandDescription: {
-    color: '#aaa',
-    marginBottom: '10px',
+    color: "#aaa",
+    marginBottom: "10px",
   },
   commandExample: {
-    marginBottom: '10px',
+    marginBottom: "10px",
   },
   exampleLabel: {
-    color: '#888',
-    marginRight: '10px',
+    color: "#888",
+    marginRight: "10px",
   },
   exampleCode: {
-    backgroundColor: '#1a1a1a',
-    padding: '4px 8px',
-    borderRadius: '4px',
-    fontFamily: 'monospace',
+    backgroundColor: "#1a1a1a",
+    padding: "4px 8px",
+    borderRadius: "4px",
+    fontFamily: "monospace",
   },
   flags: {
-    marginBottom: '10px',
+    marginBottom: "10px",
   },
   flagsLabel: {
-    color: '#888',
-    marginRight: '10px',
+    color: "#888",
+    marginRight: "10px",
   },
   flag: {
-    backgroundColor: '#333',
-    padding: '2px 6px',
-    borderRadius: '3px',
-    marginRight: '5px',
-    fontSize: '13px',
+    backgroundColor: "#333",
+    padding: "2px 6px",
+    borderRadius: "3px",
+    marginRight: "5px",
+    fontSize: "13px",
   },
   examTipBox: {
-    backgroundColor: '#3a3a00',
-    border: '1px solid #666600',
-    padding: '10px',
-    borderRadius: '4px',
-    color: '#ffcc00',
-    fontSize: '14px',
+    backgroundColor: "#3a3a00",
+    border: "1px solid #666600",
+    padding: "10px",
+    borderRadius: "4px",
+    color: "#ffcc00",
+    fontSize: "14px",
   },
 
   // Tips
   tipCategory: {
-    marginBottom: '20px',
+    marginBottom: "20px",
   },
   categoryTitle: {
-    marginBottom: '15px',
-    fontSize: '18px',
+    marginBottom: "15px",
+    fontSize: "18px",
   },
   tipCard: {
-    backgroundColor: '#2a2a2a',
-    border: '1px solid #444',
-    borderRadius: '8px',
-    padding: '15px',
-    marginBottom: '10px',
+    backgroundColor: "#2a2a2a",
+    border: "1px solid #444",
+    borderRadius: "8px",
+    padding: "15px",
+    marginBottom: "10px",
   },
   tipHeader: {
-    display: 'flex',
-    gap: '10px',
-    marginBottom: '10px',
+    display: "flex",
+    gap: "10px",
+    marginBottom: "10px",
   },
   // Note: tipCategory is reused for the badge
   tipDomain: {
-    backgroundColor: '#444',
-    color: '#aaa',
-    padding: '2px 8px',
-    borderRadius: '3px',
-    fontSize: '12px',
+    backgroundColor: "#444",
+    color: "#aaa",
+    padding: "2px 8px",
+    borderRadius: "3px",
+    fontSize: "12px",
   },
   tipTitle: {
-    margin: '0 0 10px 0',
-    color: '#fff',
+    margin: "0 0 10px 0",
+    color: "#fff",
   },
   tipDescription: {
-    color: '#aaa',
-    margin: '0 0 10px 0',
+    color: "#aaa",
+    margin: "0 0 10px 0",
   },
   tipDetails: {
-    color: '#888',
+    color: "#888",
     margin: 0,
-    fontStyle: 'italic',
+    fontStyle: "italic",
   },
 
   // Quick reference
   quickRefHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '20px',
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "20px",
   },
   quickRefGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-    gap: '15px',
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+    gap: "15px",
   },
   quickRefSection: {
-    backgroundColor: '#2a2a2a',
-    border: '1px solid #444',
-    borderRadius: '8px',
-    padding: '15px',
+    backgroundColor: "#2a2a2a",
+    border: "1px solid #444",
+    borderRadius: "8px",
+    padding: "15px",
   },
   quickRefTitle: {
-    margin: '0 0 10px 0',
-    color: '#76b900',
-    borderBottom: '1px solid #444',
-    paddingBottom: '8px',
+    margin: "0 0 10px 0",
+    color: "#76b900",
+    borderBottom: "1px solid #444",
+    paddingBottom: "8px",
   },
   quickRefTable: {
-    width: '100%',
-    borderCollapse: 'collapse' as const,
+    width: "100%",
+    borderCollapse: "collapse" as const,
   },
   quickRefLabel: {
-    color: '#888',
-    padding: '5px 10px 5px 0',
-    fontSize: '13px',
-    verticalAlign: 'top' as const,
-    whiteSpace: 'nowrap' as const,
+    color: "#888",
+    padding: "5px 10px 5px 0",
+    fontSize: "13px",
+    verticalAlign: "top" as const,
+    whiteSpace: "nowrap" as const,
   },
   quickRefValue: {
-    padding: '5px 0',
-    fontSize: '13px',
+    padding: "5px 0",
+    fontSize: "13px",
   },
 
   // Documentation
   docsList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '10px',
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
   },
   docLink: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#2a2a2a',
-    border: '1px solid #444',
-    borderRadius: '8px',
-    padding: '15px',
-    textDecoration: 'none',
-    color: 'inherit',
-    transition: 'border-color 0.2s',
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#2a2a2a",
+    border: "1px solid #444",
+    borderRadius: "8px",
+    padding: "15px",
+    textDecoration: "none",
+    color: "inherit",
+    transition: "border-color 0.2s",
   },
   docContent: {
     flex: 1,
   },
   docTitle: {
-    margin: '0 0 5px 0',
-    color: '#76b900',
+    margin: "0 0 5px 0",
+    color: "#76b900",
   },
   docDescription: {
-    margin: '0 0 5px 0',
-    color: '#aaa',
-    fontSize: '14px',
+    margin: "0 0 5px 0",
+    color: "#aaa",
+    fontSize: "14px",
   },
   docDomain: {
-    fontSize: '12px',
-    color: '#888',
-    backgroundColor: '#333',
-    padding: '2px 8px',
-    borderRadius: '3px',
+    fontSize: "12px",
+    color: "#888",
+    backgroundColor: "#333",
+    padding: "2px 8px",
+    borderRadius: "3px",
   },
   docArrow: {
-    color: '#76b900',
-    fontSize: '20px',
+    color: "#76b900",
+    fontSize: "20px",
   },
 
   // Buttons
   copyButton: {
-    width: '100%',
-    padding: '15px',
-    backgroundColor: '#76b900',
-    border: 'none',
-    borderRadius: '4px',
-    color: '#fff',
-    fontSize: '16px',
-    fontWeight: 'bold',
-    cursor: 'pointer',
-    marginTop: '20px',
+    width: "100%",
+    padding: "15px",
+    backgroundColor: "#76b900",
+    border: "none",
+    borderRadius: "4px",
+    color: "#fff",
+    fontSize: "16px",
+    fontWeight: "bold",
+    cursor: "pointer",
+    marginTop: "20px",
   },
   copyButtonSmall: {
-    padding: '8px 16px',
-    backgroundColor: '#555',
-    border: 'none',
-    borderRadius: '4px',
-    color: '#e0e0e0',
-    cursor: 'pointer',
+    padding: "8px 16px",
+    backgroundColor: "#555",
+    border: "none",
+    borderRadius: "4px",
+    color: "#e0e0e0",
+    cursor: "pointer",
   },
 };
 
 // Override tipCategory for badge styling
 styles.tipCategory = {
-  padding: '2px 8px',
-  borderRadius: '3px',
-  fontSize: '11px',
-  fontWeight: 'bold',
-  textTransform: 'uppercase',
-  color: '#fff',
+  padding: "2px 8px",
+  borderRadius: "3px",
+  fontSize: "11px",
+  fontWeight: "bold",
+  textTransform: "uppercase",
+  color: "#fff",
 };
 
 export default CertificationResources;

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo } from "react";
 import {
   predictPassProbability,
   calculateImprovementTrend,
@@ -6,8 +6,8 @@ import {
   getStudyRecommendations,
   type LearnerProfile,
   type DomainPerformance,
-} from '../utils/adaptiveLearning';
-import { DOMAIN_INFO, type DomainId } from '../utils/certificationResources';
+} from "../utils/adaptiveLearning";
+import { DOMAIN_INFO, type DomainId } from "../utils/certificationResources";
 
 interface ProgressAnalyticsProps {
   profile: LearnerProfile;
@@ -24,9 +24,9 @@ const DOMAIN_WEIGHTS: Record<DomainId, number> = {
 };
 
 const TREND_COLORS = {
-  improving: '#4CAF50',
-  stable: '#FF9800',
-  declining: '#F44336',
+  improving: "#4CAF50",
+  stable: "#FF9800",
+  declining: "#F44336",
 };
 
 export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
@@ -39,7 +39,7 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
     return predictPassProbability(
       profile.domainPerformance as Record<DomainId, DomainPerformance>,
       DOMAIN_WEIGHTS,
-      70
+      70,
     );
   }, [profile.domainPerformance]);
 
@@ -48,8 +48,8 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
     if (performanceHistory.length === 0) {
       // Generate from profile data if no history provided
       const syntheticHistory = Object.values(profile.domainPerformance)
-        .filter(d => d.questionsAnswered > 0)
-        .map(d => ({
+        .filter((d) => d.questionsAnswered > 0)
+        .map((d) => ({
           date: Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000,
           accuracy: d.accuracy,
         }));
@@ -71,9 +71,13 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
   // Calculate overall stats
   const overallStats = useMemo(() => {
     const domains = Object.values(profile.domainPerformance);
-    const totalQuestions = domains.reduce((sum, d) => sum + d.questionsAnswered, 0);
+    const totalQuestions = domains.reduce(
+      (sum, d) => sum + d.questionsAnswered,
+      0,
+    );
     const totalCorrect = domains.reduce((sum, d) => sum + d.correctAnswers, 0);
-    const overallAccuracy = totalQuestions > 0 ? totalCorrect / totalQuestions : 0;
+    const overallAccuracy =
+      totalQuestions > 0 ? totalCorrect / totalQuestions : 0;
 
     return {
       totalQuestions,
@@ -151,7 +155,7 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
           {passPrediction.weakestDomains.length > 0 && (
             <div style={styles.weakDomains}>
               <span style={styles.weakDomainsLabel}>Focus Areas:</span>
-              {passPrediction.weakestDomains.map(domain => (
+              {passPrediction.weakestDomains.map((domain) => (
                 <span key={domain} style={styles.weakDomainBadge}>
                   {DOMAIN_INFO[domain].name}
                 </span>
@@ -170,11 +174,15 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
               style={{
                 ...styles.trendArrow,
                 color: TREND_COLORS[trend.trend],
-                transform: trend.trend === 'improving' ? 'rotate(-45deg)' :
-                           trend.trend === 'declining' ? 'rotate(45deg)' : 'none',
+                transform:
+                  trend.trend === "improving"
+                    ? "rotate(-45deg)"
+                    : trend.trend === "declining"
+                      ? "rotate(45deg)"
+                      : "none",
               }}
             >
-              {trend.trend === 'stable' ? '→' : '↗'}
+              {trend.trend === "stable" ? "→" : "↗"}
             </span>
             <span
               style={{
@@ -203,11 +211,16 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
               <span
                 style={{
                   ...styles.trendStatValue,
-                  color: trend.changePercent > 0 ? '#4CAF50' :
-                         trend.changePercent < 0 ? '#F44336' : '#888',
+                  color:
+                    trend.changePercent > 0
+                      ? "#4CAF50"
+                      : trend.changePercent < 0
+                        ? "#F44336"
+                        : "#888",
                 }}
               >
-                {trend.changePercent > 0 ? '+' : ''}{trend.changePercent.toFixed(1)}%
+                {trend.changePercent > 0 ? "+" : ""}
+                {trend.changePercent.toFixed(1)}%
               </span>
             </div>
           </div>
@@ -219,7 +232,7 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
                 style={{
                   ...styles.trendBarFill,
                   width: `${trend.previousAverage * 100}%`,
-                  backgroundColor: '#555',
+                  backgroundColor: "#555",
                 }}
               />
             </div>
@@ -244,7 +257,15 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
       <div style={styles.section}>
         <h3 style={styles.sectionTitle}>Domain Performance</h3>
         <div style={styles.domainGrid}>
-          {(['domain1', 'domain2', 'domain3', 'domain4', 'domain5'] as DomainId[]).map(domainId => {
+          {(
+            [
+              "domain1",
+              "domain2",
+              "domain3",
+              "domain4",
+              "domain5",
+            ] as DomainId[]
+          ).map((domainId) => {
             const domain = DOMAIN_INFO[domainId];
             const perf = profile.domainPerformance[domainId];
             const accuracy = perf.accuracy * 100;
@@ -266,7 +287,9 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
                       }}
                     />
                   </div>
-                  <span style={styles.progressText}>{accuracy.toFixed(0)}%</span>
+                  <span style={styles.progressText}>
+                    {accuracy.toFixed(0)}%
+                  </span>
                 </div>
                 <div style={styles.domainStats}>
                   <span>{perf.questionsAnswered} questions</span>
@@ -284,19 +307,27 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
         <div style={styles.reviewCard}>
           <div style={styles.reviewStats}>
             <div style={styles.reviewStat}>
-              <span style={styles.reviewStatValue}>{reviewQueue.overdue.length}</span>
+              <span style={styles.reviewStatValue}>
+                {reviewQueue.overdue.length}
+              </span>
               <span style={styles.reviewStatLabel}>Overdue</span>
             </div>
             <div style={styles.reviewStat}>
-              <span style={styles.reviewStatValue}>{reviewQueue.dueNow.length}</span>
+              <span style={styles.reviewStatValue}>
+                {reviewQueue.dueNow.length}
+              </span>
               <span style={styles.reviewStatLabel}>Due Now</span>
             </div>
             <div style={styles.reviewStat}>
-              <span style={styles.reviewStatValue}>{reviewQueue.dueToday.length}</span>
+              <span style={styles.reviewStatValue}>
+                {reviewQueue.dueToday.length}
+              </span>
               <span style={styles.reviewStatLabel}>Due Today</span>
             </div>
             <div style={styles.reviewStat}>
-              <span style={styles.reviewStatValue}>{reviewQueue.dueTomorrow.length}</span>
+              <span style={styles.reviewStatValue}>
+                {reviewQueue.dueTomorrow.length}
+              </span>
               <span style={styles.reviewStatLabel}>Tomorrow</span>
             </div>
           </div>
@@ -352,322 +383,322 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
 };
 
 function getProbabilityColor(probability: number): string {
-  if (probability >= 0.8) return '#4CAF50';
-  if (probability >= 0.6) return '#76b900';
-  if (probability >= 0.4) return '#FF9800';
-  return '#F44336';
+  if (probability >= 0.8) return "#4CAF50";
+  if (probability >= 0.6) return "#76b900";
+  if (probability >= 0.4) return "#FF9800";
+  return "#F44336";
 }
 
 function getAccuracyColor(accuracy: number): string {
-  if (accuracy >= 80) return '#4CAF50';
-  if (accuracy >= 70) return '#76b900';
-  if (accuracy >= 50) return '#FF9800';
-  return '#F44336';
+  if (accuracy >= 80) return "#4CAF50";
+  if (accuracy >= 70) return "#76b900";
+  if (accuracy >= 50) return "#FF9800";
+  return "#F44336";
 }
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
-    backgroundColor: '#1e1e1e',
-    color: '#e0e0e0',
-    padding: '20px',
-    borderRadius: '8px',
-    maxWidth: '900px',
-    margin: '0 auto',
-    fontFamily: 'system-ui, -apple-system, sans-serif',
+    backgroundColor: "#1e1e1e",
+    color: "#e0e0e0",
+    padding: "20px",
+    borderRadius: "8px",
+    maxWidth: "900px",
+    margin: "0 auto",
+    fontFamily: "system-ui, -apple-system, sans-serif",
   },
   header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '20px',
-    borderBottom: '1px solid #444',
-    paddingBottom: '15px',
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "20px",
+    borderBottom: "1px solid #444",
+    paddingBottom: "15px",
   },
   title: {
     margin: 0,
-    color: '#76b900',
+    color: "#76b900",
   },
   closeButton: {
-    background: 'none',
-    border: 'none',
-    color: '#888',
-    fontSize: '24px',
-    cursor: 'pointer',
+    background: "none",
+    border: "none",
+    color: "#888",
+    fontSize: "24px",
+    cursor: "pointer",
   },
   section: {
-    marginBottom: '25px',
+    marginBottom: "25px",
   },
   sectionTitle: {
-    color: '#76b900',
-    marginBottom: '15px',
-    fontSize: '18px',
+    color: "#76b900",
+    marginBottom: "15px",
+    fontSize: "18px",
   },
 
   // Probability Card
   probabilityCard: {
-    backgroundColor: '#2a2a2a',
-    borderRadius: '8px',
-    padding: '20px',
+    backgroundColor: "#2a2a2a",
+    borderRadius: "8px",
+    padding: "20px",
   },
   probabilityMain: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '30px',
+    display: "flex",
+    alignItems: "center",
+    gap: "30px",
   },
   probabilityCircle: {
-    position: 'relative' as const,
-    width: '120px',
-    height: '120px',
+    position: "relative" as const,
+    width: "120px",
+    height: "120px",
   },
   probabilitySvg: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   probabilityText: {
-    position: 'absolute' as const,
-    top: '50%',
-    left: '50%',
-    transform: 'translate(-50%, -50%)',
-    textAlign: 'center' as const,
+    position: "absolute" as const,
+    top: "50%",
+    left: "50%",
+    transform: "translate(-50%, -50%)",
+    textAlign: "center" as const,
   },
   probabilityPercent: {
-    display: 'block',
-    fontSize: '28px',
-    fontWeight: 'bold',
-    color: '#fff',
+    display: "block",
+    fontSize: "28px",
+    fontWeight: "bold",
+    color: "#fff",
   },
   probabilityLabel: {
-    display: 'block',
-    fontSize: '11px',
-    color: '#888',
+    display: "block",
+    fontSize: "11px",
+    color: "#888",
   },
   probabilityDetails: {
     flex: 1,
   },
   detailRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    padding: '8px 0',
-    borderBottom: '1px solid #333',
+    display: "flex",
+    justifyContent: "space-between",
+    padding: "8px 0",
+    borderBottom: "1px solid #333",
   },
   detailLabel: {
-    color: '#888',
+    color: "#888",
   },
   detailValue: {
-    color: '#fff',
-    fontWeight: 'bold',
+    color: "#fff",
+    fontWeight: "bold",
   },
   weakDomains: {
-    marginTop: '15px',
-    paddingTop: '15px',
-    borderTop: '1px solid #333',
+    marginTop: "15px",
+    paddingTop: "15px",
+    borderTop: "1px solid #333",
   },
   weakDomainsLabel: {
-    color: '#F44336',
-    marginRight: '10px',
+    color: "#F44336",
+    marginRight: "10px",
   },
   weakDomainBadge: {
-    backgroundColor: '#3a2a2a',
-    color: '#F44336',
-    padding: '4px 8px',
-    borderRadius: '4px',
-    fontSize: '12px',
-    marginRight: '8px',
+    backgroundColor: "#3a2a2a",
+    color: "#F44336",
+    padding: "4px 8px",
+    borderRadius: "4px",
+    fontSize: "12px",
+    marginRight: "8px",
   },
 
   // Trend Card
   trendCard: {
-    backgroundColor: '#2a2a2a',
-    borderRadius: '8px',
-    padding: '20px',
+    backgroundColor: "#2a2a2a",
+    borderRadius: "8px",
+    padding: "20px",
   },
   trendIndicator: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    marginBottom: '20px',
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    marginBottom: "20px",
   },
   trendArrow: {
-    fontSize: '32px',
-    fontWeight: 'bold',
+    fontSize: "32px",
+    fontWeight: "bold",
   },
   trendText: {
-    fontSize: '24px',
-    fontWeight: 'bold',
+    fontSize: "24px",
+    fontWeight: "bold",
   },
   trendDetails: {
-    display: 'flex',
-    gap: '20px',
-    marginBottom: '15px',
+    display: "flex",
+    gap: "20px",
+    marginBottom: "15px",
   },
   trendStat: {
     flex: 1,
-    textAlign: 'center' as const,
+    textAlign: "center" as const,
   },
   trendStatLabel: {
-    display: 'block',
-    color: '#888',
-    fontSize: '12px',
+    display: "block",
+    color: "#888",
+    fontSize: "12px",
   },
   trendStatValue: {
-    display: 'block',
-    fontSize: '20px',
-    fontWeight: 'bold',
-    color: '#fff',
+    display: "block",
+    fontSize: "20px",
+    fontWeight: "bold",
+    color: "#fff",
   },
   trendChart: {
-    marginTop: '10px',
+    marginTop: "10px",
   },
   trendBar: {
-    height: '20px',
-    backgroundColor: '#333',
-    borderRadius: '4px',
-    marginBottom: '8px',
-    overflow: 'hidden',
+    height: "20px",
+    backgroundColor: "#333",
+    borderRadius: "4px",
+    marginBottom: "8px",
+    overflow: "hidden",
   },
   trendBarFill: {
-    height: '100%',
-    borderRadius: '4px',
-    transition: 'width 0.3s',
+    height: "100%",
+    borderRadius: "4px",
+    transition: "width 0.3s",
   },
   trendLabels: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    fontSize: '12px',
-    color: '#888',
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: "12px",
+    color: "#888",
   },
 
   // Domain Grid
   domainGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
-    gap: '15px',
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+    gap: "15px",
   },
   domainCard: {
-    backgroundColor: '#2a2a2a',
-    borderRadius: '8px',
-    padding: '15px',
+    backgroundColor: "#2a2a2a",
+    borderRadius: "8px",
+    padding: "15px",
   },
   domainHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    marginBottom: '10px',
+    display: "flex",
+    justifyContent: "space-between",
+    marginBottom: "10px",
   },
   domainName: {
-    color: '#fff',
-    fontSize: '14px',
-    fontWeight: 'bold',
+    color: "#fff",
+    fontSize: "14px",
+    fontWeight: "bold",
   },
   domainWeight: {
-    color: '#76b900',
-    fontSize: '12px',
+    color: "#76b900",
+    fontSize: "12px",
   },
   domainProgress: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    marginBottom: '8px',
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    marginBottom: "8px",
   },
   progressBar: {
     flex: 1,
-    height: '8px',
-    backgroundColor: '#333',
-    borderRadius: '4px',
-    overflow: 'hidden',
+    height: "8px",
+    backgroundColor: "#333",
+    borderRadius: "4px",
+    overflow: "hidden",
   },
   progressBarFill: {
-    height: '100%',
-    borderRadius: '4px',
+    height: "100%",
+    borderRadius: "4px",
   },
   progressText: {
-    color: '#fff',
-    fontSize: '14px',
-    fontWeight: 'bold',
-    minWidth: '40px',
-    textAlign: 'right' as const,
+    color: "#fff",
+    fontSize: "14px",
+    fontWeight: "bold",
+    minWidth: "40px",
+    textAlign: "right" as const,
   },
   domainStats: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    fontSize: '12px',
-    color: '#888',
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: "12px",
+    color: "#888",
   },
 
   // Review Card
   reviewCard: {
-    backgroundColor: '#2a2a2a',
-    borderRadius: '8px',
-    padding: '20px',
+    backgroundColor: "#2a2a2a",
+    borderRadius: "8px",
+    padding: "20px",
   },
   reviewStats: {
-    display: 'flex',
-    justifyContent: 'space-around',
+    display: "flex",
+    justifyContent: "space-around",
   },
   reviewStat: {
-    textAlign: 'center' as const,
+    textAlign: "center" as const,
   },
   reviewStatValue: {
-    display: 'block',
-    fontSize: '28px',
-    fontWeight: 'bold',
-    color: '#fff',
+    display: "block",
+    fontSize: "28px",
+    fontWeight: "bold",
+    color: "#fff",
   },
   reviewStatLabel: {
-    display: 'block',
-    color: '#888',
-    fontSize: '12px',
+    display: "block",
+    color: "#888",
+    fontSize: "12px",
   },
   reviewAlert: {
-    marginTop: '15px',
-    padding: '10px',
-    backgroundColor: '#3a3a00',
-    border: '1px solid #666600',
-    borderRadius: '4px',
-    color: '#ffcc00',
-    textAlign: 'center' as const,
+    marginTop: "15px",
+    padding: "10px",
+    backgroundColor: "#3a3a00",
+    border: "1px solid #666600",
+    borderRadius: "4px",
+    color: "#ffcc00",
+    textAlign: "center" as const,
   },
 
   // Stats Grid
   statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, 1fr)',
-    gap: '15px',
+    display: "grid",
+    gridTemplateColumns: "repeat(4, 1fr)",
+    gap: "15px",
   },
   statCard: {
-    backgroundColor: '#2a2a2a',
-    borderRadius: '8px',
-    padding: '15px',
-    textAlign: 'center' as const,
+    backgroundColor: "#2a2a2a",
+    borderRadius: "8px",
+    padding: "15px",
+    textAlign: "center" as const,
   },
   statValue: {
-    display: 'block',
-    fontSize: '24px',
-    fontWeight: 'bold',
-    color: '#76b900',
-    textTransform: 'capitalize' as const,
+    display: "block",
+    fontSize: "24px",
+    fontWeight: "bold",
+    color: "#76b900",
+    textTransform: "capitalize" as const,
   },
   statLabel: {
-    display: 'block',
-    color: '#888',
-    fontSize: '12px',
-    marginTop: '5px',
+    display: "block",
+    color: "#888",
+    fontSize: "12px",
+    marginTop: "5px",
   },
 
   // Recommendations
   recommendationsList: {
-    backgroundColor: '#2a2a2a',
-    borderRadius: '8px',
-    padding: '15px',
+    backgroundColor: "#2a2a2a",
+    borderRadius: "8px",
+    padding: "15px",
   },
   recommendationItem: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: '10px',
-    padding: '10px 0',
-    borderBottom: '1px solid #333',
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "10px",
+    padding: "10px 0",
+    borderBottom: "1px solid #333",
   },
   recommendationIcon: {
-    fontSize: '16px',
+    fontSize: "16px",
   },
 };
 

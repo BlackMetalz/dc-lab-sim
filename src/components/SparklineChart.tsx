@@ -5,7 +5,7 @@
  * Uses SVG for lightweight rendering without full Recharts overhead.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo } from "react";
 
 interface SparklineChartProps {
   data: number[];
@@ -21,14 +21,14 @@ export const SparklineChart: React.FC<SparklineChartProps> = ({
   data,
   width = 80,
   height = 24,
-  color = '#76B900',
+  color = "#76B900",
   fill = true,
   showRange = false,
-  className = '',
+  className = "",
 }) => {
   const { path, fillPath, min, max, current } = useMemo(() => {
     if (data.length === 0) {
-      return { path: '', fillPath: '', min: 0, max: 0, current: 0 };
+      return { path: "", fillPath: "", min: 0, max: 0, current: 0 };
     }
 
     const minVal = Math.min(...data);
@@ -40,17 +40,21 @@ export const SparklineChart: React.FC<SparklineChartProps> = ({
 
     const points = data.map((value, index) => {
       const x = padding + (index / (data.length - 1)) * chartWidth;
-      const y = padding + chartHeight - ((value - minVal) / range) * chartHeight;
+      const y =
+        padding + chartHeight - ((value - minVal) / range) * chartHeight;
       return { x, y };
     });
 
     // Create line path
-    const linePath = points.map((p, i) =>
-      `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-    ).join(' ');
+    const linePath = points
+      .map(
+        (p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+      )
+      .join(" ");
 
     // Create fill path (area under curve)
-    const areaPath = linePath +
+    const areaPath =
+      linePath +
       ` L ${(padding + chartWidth).toFixed(1)} ${(padding + chartHeight).toFixed(1)}` +
       ` L ${padding} ${(padding + chartHeight).toFixed(1)} Z`;
 
@@ -78,13 +82,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = ({
     <div className={`inline-flex items-center gap-1 ${className}`}>
       <svg width={width} height={height} className="overflow-visible">
         {/* Fill area */}
-        {fill && (
-          <path
-            d={fillPath}
-            fill={color}
-            fillOpacity={0.2}
-          />
-        )}
+        {fill && <path d={fillPath} fill={color} fillOpacity={0.2} />}
         {/* Line */}
         <path
           d={path}
@@ -97,15 +95,18 @@ export const SparklineChart: React.FC<SparklineChartProps> = ({
         {/* Current value dot */}
         <circle
           cx={width - 2}
-          cy={2 + (height - 4) - ((current - min) / (max - min || 1)) * (height - 4)}
+          cy={
+            2 +
+            (height - 4) -
+            ((current - min) / (max - min || 1)) * (height - 4)
+          }
           r={2}
           fill={color}
         />
       </svg>
       {showRange && (
         <div className="text-xs text-gray-400">
-          <span className="text-gray-500">{min.toFixed(0)}</span>
-          -
+          <span className="text-gray-500">{min.toFixed(0)}</span>-
           <span className="text-gray-300">{max.toFixed(0)}</span>
         </div>
       )}
@@ -131,11 +132,11 @@ export const MultiSparkline: React.FC<MultiSparklineProps> = ({
   datasets,
   width = 120,
   height = 32,
-  className = '',
+  className = "",
 }) => {
   const paths = useMemo(() => {
     // Find global min/max across all datasets
-    const allValues = datasets.flatMap(d => d.data);
+    const allValues = datasets.flatMap((d) => d.data);
     if (allValues.length === 0) return [];
 
     const minVal = Math.min(...allValues);
@@ -145,24 +146,29 @@ export const MultiSparkline: React.FC<MultiSparklineProps> = ({
     const chartWidth = width - padding * 2;
     const chartHeight = height - padding * 2;
 
-    return datasets.map(dataset => {
-      if (dataset.data.length < 2) return { path: '', color: dataset.color, label: dataset.label };
+    return datasets.map((dataset) => {
+      if (dataset.data.length < 2)
+        return { path: "", color: dataset.color, label: dataset.label };
 
       const points = dataset.data.map((value, index) => {
         const x = padding + (index / (dataset.data.length - 1)) * chartWidth;
-        const y = padding + chartHeight - ((value - minVal) / range) * chartHeight;
+        const y =
+          padding + chartHeight - ((value - minVal) / range) * chartHeight;
         return { x, y };
       });
 
-      const path = points.map((p, i) =>
-        `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-      ).join(' ');
+      const path = points
+        .map(
+          (p, i) =>
+            `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+        )
+        .join(" ");
 
       return { path, color: dataset.color, label: dataset.label };
     });
   }, [datasets, width, height]);
 
-  if (paths.length === 0 || paths.every(p => !p.path)) {
+  if (paths.length === 0 || paths.every((p) => !p.path)) {
     return (
       <div
         className={`flex items-center justify-center text-gray-500 text-xs ${className}`}
@@ -174,19 +180,26 @@ export const MultiSparkline: React.FC<MultiSparklineProps> = ({
   }
 
   return (
-    <svg width={width} height={height} className={`overflow-visible ${className}`}>
-      {paths.map((p, i) => p.path && (
-        <path
-          key={i}
-          d={p.path}
-          fill="none"
-          stroke={p.color}
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={0.8}
-        />
-      ))}
+    <svg
+      width={width}
+      height={height}
+      className={`overflow-visible ${className}`}
+    >
+      {paths.map(
+        (p, i) =>
+          p.path && (
+            <path
+              key={i}
+              d={p.path}
+              fill="none"
+              stroke={p.color}
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.8}
+            />
+          ),
+      )}
     </svg>
   );
 };
@@ -209,9 +222,9 @@ export const ThresholdSparkline: React.FC<ThresholdSparklineProps> = ({
   threshold,
   width = 80,
   height = 24,
-  normalColor = '#76B900',
-  warningColor = '#EF4444',
-  className = '',
+  normalColor = "#76B900",
+  warningColor = "#EF4444",
+  className = "",
 }) => {
   const { segments, min, max } = useMemo(() => {
     if (data.length < 2) {
@@ -232,15 +245,19 @@ export const ThresholdSparkline: React.FC<ThresholdSparklineProps> = ({
 
     data.forEach((value, index) => {
       const x = padding + (index / (data.length - 1)) * chartWidth;
-      const y = padding + chartHeight - ((value - minVal) / range) * chartHeight;
+      const y =
+        padding + chartHeight - ((value - minVal) / range) * chartHeight;
       const isAbove = value >= threshold;
       const color = isAbove ? warningColor : normalColor;
 
       if (color !== currentColor && currentSegment.length > 0) {
         // Save current segment and start new one
-        const path = currentSegment.map((p, i) =>
-          `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-        ).join(' ');
+        const path = currentSegment
+          .map(
+            (p, i) =>
+              `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+          )
+          .join(" ");
         segments.push({ path, color: currentColor });
         currentSegment = [{ x, y }];
         currentColor = color;
@@ -251,9 +268,12 @@ export const ThresholdSparkline: React.FC<ThresholdSparklineProps> = ({
 
     // Add final segment
     if (currentSegment.length > 0) {
-      const path = currentSegment.map((p, i) =>
-        `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-      ).join(' ');
+      const path = currentSegment
+        .map(
+          (p, i) =>
+            `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+        )
+        .join(" ");
       segments.push({ path, color: currentColor });
     }
 
@@ -272,10 +292,15 @@ export const ThresholdSparkline: React.FC<ThresholdSparklineProps> = ({
   }
 
   // Calculate threshold line position
-  const thresholdY = 2 + (height - 4) - ((threshold - min) / (max - min || 1)) * (height - 4);
+  const thresholdY =
+    2 + (height - 4) - ((threshold - min) / (max - min || 1)) * (height - 4);
 
   return (
-    <svg width={width} height={height} className={`overflow-visible ${className}`}>
+    <svg
+      width={width}
+      height={height}
+      className={`overflow-visible ${className}`}
+    >
       {/* Threshold line */}
       <line
         x1={2}

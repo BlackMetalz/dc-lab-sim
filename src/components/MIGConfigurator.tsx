@@ -5,9 +5,9 @@
  * Shows GPU memory/compute slices and allows drag-and-drop partition creation.
  */
 
-import React, { useState, useCallback, useMemo } from 'react';
-import type { GPU } from '@/types/hardware';
-import { Layers, Check, X, AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import React, { useState, useCallback, useMemo } from "react";
+import type { GPU } from "@/types/hardware";
+import { Layers, Check, X, AlertTriangle, Plus, Trash2 } from "lucide-react";
 
 interface MIGConfiguratorProps {
   gpu: GPU;
@@ -27,12 +27,60 @@ interface MIGProfile {
 }
 
 const MIG_PROFILES: MIGProfile[] = [
-  { id: 19, name: '1g.5gb', memoryGB: 5, smCount: 14, maxInstances: 7, slices: 1, color: '#3B82F6' },
-  { id: 20, name: '1g.10gb', memoryGB: 10, smCount: 14, maxInstances: 4, slices: 1, color: '#06B6D4' },
-  { id: 14, name: '2g.10gb', memoryGB: 10, smCount: 28, maxInstances: 3, slices: 2, color: '#10B981' },
-  { id: 9, name: '3g.20gb', memoryGB: 20, smCount: 42, maxInstances: 2, slices: 3, color: '#F59E0B' },
-  { id: 5, name: '4g.20gb', memoryGB: 20, smCount: 56, maxInstances: 1, slices: 4, color: '#F97316' },
-  { id: 0, name: '7g.40gb', memoryGB: 40, smCount: 98, maxInstances: 1, slices: 7, color: '#EF4444' },
+  {
+    id: 19,
+    name: "1g.5gb",
+    memoryGB: 5,
+    smCount: 14,
+    maxInstances: 7,
+    slices: 1,
+    color: "#3B82F6",
+  },
+  {
+    id: 20,
+    name: "1g.10gb",
+    memoryGB: 10,
+    smCount: 14,
+    maxInstances: 4,
+    slices: 1,
+    color: "#06B6D4",
+  },
+  {
+    id: 14,
+    name: "2g.10gb",
+    memoryGB: 10,
+    smCount: 28,
+    maxInstances: 3,
+    slices: 2,
+    color: "#10B981",
+  },
+  {
+    id: 9,
+    name: "3g.20gb",
+    memoryGB: 20,
+    smCount: 42,
+    maxInstances: 2,
+    slices: 3,
+    color: "#F59E0B",
+  },
+  {
+    id: 5,
+    name: "4g.20gb",
+    memoryGB: 20,
+    smCount: 56,
+    maxInstances: 1,
+    slices: 4,
+    color: "#F97316",
+  },
+  {
+    id: 0,
+    name: "7g.40gb",
+    memoryGB: 40,
+    smCount: 98,
+    maxInstances: 1,
+    slices: 7,
+    color: "#EF4444",
+  },
 ];
 
 interface ConfiguredInstance {
@@ -44,7 +92,7 @@ interface ConfiguredInstance {
 export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
   gpu,
   onApply,
-  className = '',
+  className = "",
 }) => {
   const [isEnabled, setIsEnabled] = useState(gpu.migMode);
   const [instances, setInstances] = useState<ConfiguredInstance[]>([]);
@@ -60,73 +108,91 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
 
   // Get which profiles can still be added
   const availableProfiles = useMemo(() => {
-    return MIG_PROFILES.filter(profile => {
+    return MIG_PROFILES.filter((profile) => {
       // Check if we have enough slices
       if (profile.slices > availableSlices) return false;
       // Check if we haven't exceeded max instances for this profile
-      const existingCount = instances.filter(i => i.profile.id === profile.id).length;
+      const existingCount = instances.filter(
+        (i) => i.profile.id === profile.id,
+      ).length;
       return existingCount < profile.maxInstances;
     });
   }, [instances, availableSlices]);
 
   // Add an instance
-  const addInstance = useCallback((profile: MIGProfile) => {
-    if (profile.slices > availableSlices) {
-      setError(`Not enough GPU slices available. Need ${profile.slices}, have ${availableSlices}.`);
-      return;
-    }
-
-    const existingCount = instances.filter(i => i.profile.id === profile.id).length;
-    if (existingCount >= profile.maxInstances) {
-      setError(`Maximum ${profile.maxInstances} instances of ${profile.name} allowed.`);
-      return;
-    }
-
-    // Find the next available starting slice
-    const usedSlicePositions = new Set<number>();
-    instances.forEach(inst => {
-      for (let i = inst.startSlice; i < inst.startSlice + inst.profile.slices; i++) {
-        usedSlicePositions.add(i);
+  const addInstance = useCallback(
+    (profile: MIGProfile) => {
+      if (profile.slices > availableSlices) {
+        setError(
+          `Not enough GPU slices available. Need ${profile.slices}, have ${availableSlices}.`,
+        );
+        return;
       }
-    });
 
-    // Find first available contiguous block
-    let startSlice = -1;
-    for (let i = 0; i <= 7 - profile.slices; i++) {
-      let available = true;
-      for (let j = 0; j < profile.slices; j++) {
-        if (usedSlicePositions.has(i + j)) {
-          available = false;
+      const existingCount = instances.filter(
+        (i) => i.profile.id === profile.id,
+      ).length;
+      if (existingCount >= profile.maxInstances) {
+        setError(
+          `Maximum ${profile.maxInstances} instances of ${profile.name} allowed.`,
+        );
+        return;
+      }
+
+      // Find the next available starting slice
+      const usedSlicePositions = new Set<number>();
+      instances.forEach((inst) => {
+        for (
+          let i = inst.startSlice;
+          i < inst.startSlice + inst.profile.slices;
+          i++
+        ) {
+          usedSlicePositions.add(i);
+        }
+      });
+
+      // Find first available contiguous block
+      let startSlice = -1;
+      for (let i = 0; i <= 7 - profile.slices; i++) {
+        let available = true;
+        for (let j = 0; j < profile.slices; j++) {
+          if (usedSlicePositions.has(i + j)) {
+            available = false;
+            break;
+          }
+        }
+        if (available) {
+          startSlice = i;
           break;
         }
       }
-      if (available) {
-        startSlice = i;
-        break;
+
+      if (startSlice === -1) {
+        setError("No contiguous slice block available for this profile.");
+        return;
       }
-    }
 
-    if (startSlice === -1) {
-      setError('No contiguous slice block available for this profile.');
-      return;
-    }
+      const newInstance: ConfiguredInstance = {
+        profile,
+        startSlice,
+        instanceId: instances.length,
+      };
 
-    const newInstance: ConfiguredInstance = {
-      profile,
-      startSlice,
-      instanceId: instances.length,
-    };
-
-    setInstances([...instances, newInstance]);
-    setError(null);
-    setSelectedProfile(null);
-  }, [instances, availableSlices]);
+      setInstances([...instances, newInstance]);
+      setError(null);
+      setSelectedProfile(null);
+    },
+    [instances, availableSlices],
+  );
 
   // Remove an instance
-  const removeInstance = useCallback((index: number) => {
-    setInstances(instances.filter((_, i) => i !== index));
-    setError(null);
-  }, [instances]);
+  const removeInstance = useCallback(
+    (index: number) => {
+      setInstances(instances.filter((_, i) => i !== index));
+      setError(null);
+    },
+    [instances],
+  );
 
   // Clear all instances
   const clearAll = useCallback(() => {
@@ -137,7 +203,7 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
   // Apply configuration
   const handleApply = useCallback(() => {
     if (onApply) {
-      onApply(instances.map(i => i.profile));
+      onApply(instances.map((i) => i.profile));
     }
   }, [instances, onApply]);
 
@@ -149,11 +215,13 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
     // Create base slices
     for (let i = 0; i < 7; i++) {
       const instance = instances.find(
-        inst => i >= inst.startSlice && i < inst.startSlice + inst.profile.slices
+        (inst) =>
+          i >= inst.startSlice && i < inst.startSlice + inst.profile.slices,
       );
 
       const isFirstSlice = instance && i === instance.startSlice;
-      const isLastSlice = instance && i === instance.startSlice + instance.profile.slices - 1;
+      const isLastSlice =
+        instance && i === instance.startSlice + instance.profile.slices - 1;
 
       slices.push(
         <div
@@ -161,11 +229,11 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
           className="relative h-full border-r border-gray-700 last:border-r-0 flex items-center justify-center"
           style={{
             width: `${sliceWidth}%`,
-            backgroundColor: instance ? instance.profile.color : '#374151',
-            borderTopLeftRadius: isFirstSlice ? '0.5rem' : 0,
-            borderBottomLeftRadius: isFirstSlice ? '0.5rem' : 0,
-            borderTopRightRadius: isLastSlice ? '0.5rem' : 0,
-            borderBottomRightRadius: isLastSlice ? '0.5rem' : 0,
+            backgroundColor: instance ? instance.profile.color : "#374151",
+            borderTopLeftRadius: isFirstSlice ? "0.5rem" : 0,
+            borderBottomLeftRadius: isFirstSlice ? "0.5rem" : 0,
+            borderTopRightRadius: isLastSlice ? "0.5rem" : 0,
+            borderBottomRightRadius: isLastSlice ? "0.5rem" : 0,
             opacity: instance ? 1 : 0.5,
           }}
         >
@@ -176,10 +244,8 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
               </span>
             </div>
           )}
-          {!instance && (
-            <span className="text-gray-500 text-xs">{i}</span>
-          )}
-        </div>
+          {!instance && <span className="text-gray-500 text-xs">{i}</span>}
+        </div>,
       );
     }
 
@@ -187,7 +253,9 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
   };
 
   return (
-    <div className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}>
+    <div
+      className={`bg-gray-800 rounded-lg p-4 border border-gray-700 ${className}`}
+    >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Layers className="w-5 h-5 text-nvidia-green" />
@@ -201,19 +269,25 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
           onClick={() => setIsEnabled(!isEnabled)}
           className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
             isEnabled
-              ? 'bg-nvidia-green text-black'
-              : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              ? "bg-nvidia-green text-black"
+              : "bg-gray-700 text-gray-300 hover:bg-gray-600"
           }`}
         >
-          {isEnabled ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />}
-          MIG {isEnabled ? 'Enabled' : 'Disabled'}
+          {isEnabled ? (
+            <Check className="w-4 h-4" />
+          ) : (
+            <X className="w-4 h-4" />
+          )}
+          MIG {isEnabled ? "Enabled" : "Disabled"}
         </button>
       </div>
 
       {!isEnabled ? (
         <div className="bg-gray-900 rounded-lg p-6 text-center">
           <Layers className="w-12 h-12 mx-auto mb-2 text-gray-500" />
-          <p className="text-gray-400">Enable MIG mode to configure GPU partitions</p>
+          <p className="text-gray-400">
+            Enable MIG mode to configure GPU partitions
+          </p>
           <p className="text-sm text-gray-500 mt-1">
             MIG allows dividing the GPU into isolated instances
           </p>
@@ -223,7 +297,9 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
           {/* GPU Memory/Compute Visualization */}
           <div className="mb-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm text-gray-400">GPU Slices (7 total)</span>
+              <span className="text-sm text-gray-400">
+                GPU Slices (7 total)
+              </span>
               <span className="text-sm text-gray-400">
                 {usedSlices}/7 used ({availableSlices} available)
               </span>
@@ -238,7 +314,7 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
             <div className="flex items-center justify-between mb-1">
               <span className="text-sm text-gray-400">Memory Allocation</span>
               <span className="text-sm text-gray-300">
-                {instances.reduce((sum, i) => sum + i.profile.memoryGB, 0)}GB /{' '}
+                {instances.reduce((sum, i) => sum + i.profile.memoryGB, 0)}GB /{" "}
                 {Math.round(gpu.memoryTotal / 1024)}GB
               </span>
             </div>
@@ -246,8 +322,11 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
               <div
                 className="h-full bg-gradient-to-r from-nvidia-green to-green-400 transition-all"
                 style={{
-                  width: `${(instances.reduce((sum, i) => sum + i.profile.memoryGB, 0) /
-                    (gpu.memoryTotal / 1024)) * 100}%`,
+                  width: `${
+                    (instances.reduce((sum, i) => sum + i.profile.memoryGB, 0) /
+                      (gpu.memoryTotal / 1024)) *
+                    100
+                  }%`,
                 }}
               />
             </div>
@@ -258,7 +337,8 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
             <div className="flex items-center justify-between mb-1">
               <span className="text-sm text-gray-400">Compute SMs</span>
               <span className="text-sm text-gray-300">
-                {instances.reduce((sum, i) => sum + i.profile.smCount, 0)} / 108 SMs
+                {instances.reduce((sum, i) => sum + i.profile.smCount, 0)} / 108
+                SMs
               </span>
             </div>
             <div className="h-4 bg-gray-900 rounded-full overflow-hidden">
@@ -273,11 +353,15 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
 
           {/* Profile Selection */}
           <div className="mb-4">
-            <h4 className="text-sm font-semibold text-gray-300 mb-2">Add MIG Instance</h4>
+            <h4 className="text-sm font-semibold text-gray-300 mb-2">
+              Add MIG Instance
+            </h4>
             <div className="grid grid-cols-3 gap-2">
               {MIG_PROFILES.map((profile) => {
                 const isAvailable = availableProfiles.includes(profile);
-                const existingCount = instances.filter(i => i.profile.id === profile.id).length;
+                const existingCount = instances.filter(
+                  (i) => i.profile.id === profile.id,
+                ).length;
 
                 return (
                   <button
@@ -286,16 +370,20 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
                     disabled={!isAvailable}
                     className={`p-3 rounded-lg text-left transition-colors ${
                       isAvailable
-                        ? 'bg-gray-700 hover:bg-gray-600 cursor-pointer'
-                        : 'bg-gray-800 opacity-50 cursor-not-allowed'
+                        ? "bg-gray-700 hover:bg-gray-600 cursor-pointer"
+                        : "bg-gray-800 opacity-50 cursor-not-allowed"
                     }`}
                     style={{
                       borderLeft: `4px solid ${profile.color}`,
                     }}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-200">{profile.name}</span>
-                      <Plus className={`w-4 h-4 ${isAvailable ? 'text-gray-400' : 'text-gray-600'}`} />
+                      <span className="text-sm font-medium text-gray-200">
+                        {profile.name}
+                      </span>
+                      <Plus
+                        className={`w-4 h-4 ${isAvailable ? "text-gray-400" : "text-gray-600"}`}
+                      />
                     </div>
                     <div className="text-xs text-gray-400 mt-1">
                       {profile.memoryGB}GB | {profile.smCount} SMs
@@ -313,7 +401,9 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
           {instances.length > 0 && (
             <div className="mb-4">
               <div className="flex items-center justify-between mb-2">
-                <h4 className="text-sm font-semibold text-gray-300">Configured Instances</h4>
+                <h4 className="text-sm font-semibold text-gray-300">
+                  Configured Instances
+                </h4>
                 <button
                   onClick={clearAll}
                   className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1"
@@ -327,7 +417,9 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
                   <div
                     key={index}
                     className="flex items-center justify-between p-2 bg-gray-900 rounded-lg"
-                    style={{ borderLeft: `4px solid ${instance.profile.color}` }}
+                    style={{
+                      borderLeft: `4px solid ${instance.profile.color}`,
+                    }}
                   >
                     <div className="flex items-center gap-3">
                       <div>
@@ -339,7 +431,8 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
                         </span>
                       </div>
                       <div className="text-xs text-gray-500">
-                        Slices {instance.startSlice}-{instance.startSlice + instance.profile.slices - 1}
+                        Slices {instance.startSlice}-
+                        {instance.startSlice + instance.profile.slices - 1}
                       </div>
                     </div>
                     <button
@@ -364,7 +457,9 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
 
           {/* Command Preview */}
           <div className="mb-4">
-            <h4 className="text-sm font-semibold text-gray-300 mb-2">nvidia-smi Commands</h4>
+            <h4 className="text-sm font-semibold text-gray-300 mb-2">
+              nvidia-smi Commands
+            </h4>
             <div className="bg-gray-900 rounded-lg p-3 font-mono text-xs space-y-1">
               {!gpu.migMode && (
                 <div className="text-green-400">
@@ -374,7 +469,8 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
               )}
               {instances.length > 0 && (
                 <div className="text-cyan-400">
-                  $ nvidia-smi mig -i {gpu.id} -cgi {instances.map(i => i.profile.id).join(',')} -C
+                  $ nvidia-smi mig -i {gpu.id} -cgi{" "}
+                  {instances.map((i) => i.profile.id).join(",")} -C
                   <span className="text-gray-500 ml-2"># Create instances</span>
                 </div>
               )}
@@ -401,13 +497,15 @@ export const MIGConfigurator: React.FC<MIGConfiguratorProps> = ({
 
       {/* Info Panel */}
       <div className="mt-4 p-3 bg-gray-900 rounded-lg">
-        <h4 className="text-xs font-semibold text-gray-300 mb-2">MIG Profile Reference</h4>
+        <h4 className="text-xs font-semibold text-gray-300 mb-2">
+          MIG Profile Reference
+        </h4>
         <div className="grid grid-cols-6 gap-2 text-xs">
           {MIG_PROFILES.map((profile) => (
             <div
               key={profile.id}
               className="p-1.5 rounded text-center"
-              style={{ backgroundColor: profile.color + '40' }}
+              style={{ backgroundColor: profile.color + "40" }}
             >
               <div className="font-medium text-gray-200">{profile.name}</div>
               <div className="text-gray-400">{profile.memoryGB}GB</div>
