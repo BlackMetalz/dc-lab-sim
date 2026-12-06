@@ -20,6 +20,7 @@ import type {
   InternalEdgeKind,
   InternalNode,
 } from "@/data/dgxInternals";
+import { edgeRoute } from "@/utils/dgxDiagramRouting";
 
 export interface DGXInternalsDiagramProps {
   topology: DGXInternalTopology;
@@ -328,7 +329,6 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
     svg.selectAll("*").remove();
 
     const byId = new Map(placed.map((p) => [p.id, p]));
-    const center = (p: Placed) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2 });
 
     const isDimmed = (id: string) => {
       if (pathNodes.length > 0) return !pathNodes.includes(id);
@@ -407,27 +407,19 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
     const edgeLayer = svg.append("g").attr("class", "edges");
     const drawn = topology.edges.filter((e) => layers.includes(e.kind));
 
+    const edgePath = (e: InternalEdge): string => {
+      const a = byId.get(e.from);
+      const b = byId.get(e.to);
+      return a && b ? edgeRoute(a, b) : "";
+    };
+
     edgeLayer
-      .selectAll("line")
+      .selectAll("path")
       .data(drawn)
       .enter()
-      .append("line")
-      .attr("x1", (e: InternalEdge) => {
-        const p = byId.get(e.from);
-        return p ? center(p).cx : 0;
-      })
-      .attr("y1", (e: InternalEdge) => {
-        const p = byId.get(e.from);
-        return p ? center(p).cy : 0;
-      })
-      .attr("x2", (e: InternalEdge) => {
-        const p = byId.get(e.to);
-        return p ? center(p).cx : 0;
-      })
-      .attr("y2", (e: InternalEdge) => {
-        const p = byId.get(e.to);
-        return p ? center(p).cy : 0;
-      })
+      .append("path")
+      .attr("d", edgePath)
+      .attr("fill", "none")
       .attr("stroke", (e: InternalEdge) =>
         pathEdges.includes(e.id) ? PATH_COLOR : EDGE_STYLE[e.kind].color,
       )
