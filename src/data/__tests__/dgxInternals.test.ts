@@ -49,6 +49,33 @@ describe("dgxInternals - DGX H100 inventory", () => {
     expect(service).toHaveLength(6);
   });
 
+  it("keeps the storage ports off the GPU fabric and out of any pairing", () => {
+    // mlx5_7 and mlx5_8 sit between the compute NICs in device order, which
+    // makes them look like GPU adapters. They are ports of a slot card.
+    const gpus = getNodesByKind(topo, "gpu");
+    for (const dev of ["mlx5_7", "mlx5_8"]) {
+      const nic = topo.nodes.find((n) => n.deviceName === dev);
+      expect(nic?.role).toBe("storage");
+      expect(nic?.zone).toBe("motherboard");
+      expect(gpus.some((g) => g.pairedAdapterId === nic?.id)).toBe(false);
+    }
+  });
+
+  it("numbers every mlx5 device in PCI bus order", () => {
+    // This is why the slot cards interrupt the compute NIC numbering.
+    const mlx = topo.nodes
+      .filter((n) => n.deviceName?.startsWith("mlx5_"))
+      .map((n) => ({
+        index: Number(n.deviceName?.slice("mlx5_".length)),
+        bus: Number.parseInt(n.pciAddress?.split(":")[1] ?? "", 16),
+      }))
+      .sort((a, b) => a.index - b.index);
+    expect(mlx).toHaveLength(12);
+    for (let i = 1; i < mlx.length; i++) {
+      expect(mlx[i].bus).toBeGreaterThanOrEqual(mlx[i - 1].bus);
+    }
+  });
+
   it("ships no BlueField DPU in the standard configuration", () => {
     // The current user guide and 2024 datasheet list dual-port ConnectX-7 for
     // storage; BlueField-3 is a configuration option, not a fixed part.

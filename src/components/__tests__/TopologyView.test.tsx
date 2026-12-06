@@ -154,6 +154,19 @@ describe("TopologyView", () => {
     expect(screen.getByText(/not a PCIe boundary/i)).toBeInTheDocument();
   });
 
+  it("tells apart the CPU-tray service NICs from the compute NICs", () => {
+    // The mlx5 numbering interleaves slot cards with compute cards, so the
+    // shelf in the CPU tray reads like a continuation of the GPU adapters
+    // unless the diagram says otherwise.
+    render(<TopologyView />);
+    expect(
+      screen.getByText(/The adapters in the CPU tray are not compute NICs/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/mlx5_7 and mlx5_8 are storage ports/i),
+    ).toBeInTheDocument();
+  });
+
   it("offers trace endpoint pickers", () => {
     render(<TopologyView />);
     expect(screen.getByLabelText("Trace from")).toBeInTheDocument();

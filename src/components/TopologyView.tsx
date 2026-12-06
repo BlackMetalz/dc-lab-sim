@@ -311,6 +311,17 @@ export const TopologyView: React.FC = () => {
                     module serves one CPU socket, so the module split is also
                     the NUMA split.
                   </li>
+                  <li>
+                    <span className="text-gray-300">
+                      The adapters in the CPU tray are not compute NICs.
+                    </span>{" "}
+                    They are dual-port cards in ordinary PCIe slots, carrying
+                    storage and in-band management, deliberately kept off the
+                    compute fabric so north-south I/O cannot contend with NCCL.
+                    The kernel numbers every mlx5 device in PCI bus order, so
+                    these slot cards take numbers in the middle of the run -
+                    mlx5_7 and mlx5_8 are storage ports, not GPU 7 and GPU 8.
+                  </li>
                 </ul>
               </div>
 

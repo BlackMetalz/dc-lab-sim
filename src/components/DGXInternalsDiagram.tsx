@@ -82,8 +82,33 @@ interface Group {
   w: number;
   h: number;
   label: string;
-  style: "module" | "pcie";
+  style: GroupStyle;
 }
+
+type GroupStyle = "module" | "pcie" | "service";
+
+/**
+ * Each boundary kind is drawn differently so they cannot be mistaken for one
+ * another: a PCIe domain is logical, a network module and the service shelf
+ * are physical packaging.
+ */
+const GROUP_STYLE: Record<
+  GroupStyle,
+  { fill: string; stroke: string; dash: string | null; text: string }
+> = {
+  module: { fill: "#12202a", stroke: "#1d4752", dash: null, text: "#4e7d8c" },
+  pcie: { fill: "none", stroke: "#2f3b4d", dash: "3 4", text: "#6b7a99" },
+  service: { fill: "#1f1a26", stroke: "#473a5c", dash: null, text: "#8a74ab" },
+};
+
+/** What the grey shelf in the CPU tray holds, by adapter role. */
+const SERVICE_BAND: Record<string, { rank: number; label: string }> = {
+  storage: {
+    rank: 0,
+    label: "STORAGE NICs - dual-port CX-7 in PCIe slots - no GPU pairing",
+  },
+  management: { rank: 1, label: "IN-BAND MGMT" },
+};
 
 interface Layout {
   placed: Placed[];
@@ -144,21 +169,48 @@ function layout(
   });
 
   // --- Service shelf: storage/management adapters, NVMe, BMC -------------
-  const service = [
-    ...byKind("hca").filter((n) => n.role !== "compute-fabric"),
-    ...byKind("nvme"),
-    ...byKind("bmc"),
-  ];
+  // These adapters hang straight off a CPU root complex in an ordinary PCIe
+  // slot. They are nothing to do with the GPU network modules, so they are
+  // ordered and banded by role instead of by column.
+  const rank = (n: InternalNode) => SERVICE_BAND[n.role ?? ""]?.rank ?? 9;
+  const serviceNics = byKind("hca")
+    .filter((n) => n.role !== "compute-fabric")
+    .sort((a, b) => rank(a) - rank(b));
+  const service = [...serviceNics, ...byKind("nvme"), ...byKind("bmc")];
+  const serviceY = row(0.155);
+  const servicePlaced: Placed[] = [];
   service.forEach((n, i) => {
     const w = Math.min(96, inner / (service.length + 1));
-    placed.push({
+    const box = {
       ...n,
       w,
       h: 26,
       x: spread(service.length, i, w),
-      y: row(0.155),
-    });
+      y: serviceY,
+    };
+    servicePlaced.push(box);
+    placed.push(box);
   });
+
+  for (let i = 0; i < serviceNics.length; ) {
+    const role = serviceNics[i].role ?? "";
+    let end = i;
+    while (end + 1 < serviceNics.length && serviceNics[end + 1].role === role) {
+      end++;
+    }
+    const first = servicePlaced[i];
+    const last = servicePlaced[end];
+    groups.push({
+      id: `service-${role || "other"}`,
+      x: first.x - 8,
+      y: serviceY - 18,
+      w: last.x + last.w - first.x + 16,
+      h: 26 + 26,
+      label: SERVICE_BAND[role]?.label ?? role.toUpperCase(),
+      style: "service",
+    });
+    i = end + 1;
+  }
 
   // --- Network modules: four adapters each, one per CPU socket -----------
   const perModule = 4;
@@ -322,16 +374,16 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
         .attr("width", Math.max(g.w, 0))
         .attr("height", Math.max(g.h, 0))
         .attr("rx", 6)
-        .attr("fill", g.style === "module" ? "#12202a" : "none")
-        .attr("stroke", g.style === "module" ? "#1d4752" : "#2f3b4d")
-        .attr("stroke-dasharray", g.style === "pcie" ? "3 4" : null)
+        .attr("fill", GROUP_STYLE[g.style].fill)
+        .attr("stroke", GROUP_STYLE[g.style].stroke)
+        .attr("stroke-dasharray", GROUP_STYLE[g.style].dash)
         .attr("stroke-width", 1);
       if (g.label) {
         groupLayer
           .append("text")
           .attr("x", g.x + 6)
           .attr("y", g.y + 12)
-          .attr("fill", "#4e7d8c")
+          .attr("fill", GROUP_STYLE[g.style].text)
           .attr("font-size", 8.5)
           .attr("font-family", "JetBrains Mono, monospace")
           .text(g.label);
