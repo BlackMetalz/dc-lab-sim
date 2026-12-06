@@ -51,6 +51,11 @@ export type NetworkNodeType =
         temperature: number; // Celsius
         model: string;
         firmwareVersion: string;
+        /** Node description as ibnetdiscover prints it, e.g. QM9700/Rail-3. */
+        name?: string;
+        /** The LID the InfiniBand tools address this switch by. */
+        lid?: number;
+        guid?: string;
       };
     }
   | {
@@ -334,12 +339,36 @@ export const NetworkNodeDetail: React.FC<NetworkNodeDetailProps> = ({
                 <span className="text-gray-500">Model:</span>
                 <span className="text-gray-300">{node.data.model}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between mb-1">
                 <span className="text-gray-500">Firmware:</span>
                 <span className="text-gray-300 font-mono">
                   {node.data.firmwareVersion}
                 </span>
               </div>
+              {node.data.lid !== undefined && (
+                <>
+                  {/* The in-band identity, so this switch can be matched to
+                      the one ibswitches lists and flint -d lid-<LID> opens. */}
+                  <div className="flex justify-between mb-1">
+                    <span className="text-gray-500">LID:</span>
+                    <span className="text-gray-300 font-mono">
+                      {node.data.lid}
+                    </span>
+                  </div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-gray-500">Node desc:</span>
+                    <span className="text-gray-300 font-mono">
+                      {node.data.name}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">GUID:</span>
+                    <span className="text-gray-300 font-mono break-all">
+                      {node.data.guid}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Metrics Grid */}

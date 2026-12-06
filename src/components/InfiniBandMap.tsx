@@ -18,46 +18,27 @@ import {
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useSimulationStore } from "@/store/simulationStore";
 import { NetworkNodeDetail, NetworkNodeType } from "./NetworkNodeDetail";
-
-export interface FabricTierConfig {
-  spineCount: number;
-  leafCount: number;
-  spineToLeafBandwidth: 100 | 200 | 400 | 800; // Gb/s (EDR, HDR, NDR, XDR)
-  leafToHostBandwidth: 100 | 200 | 400 | 800;
-}
-
-const DEFAULT_FABRIC_CONFIG: FabricTierConfig = {
-  spineCount: 4,
-  leafCount: 8,
-  spineToLeafBandwidth: 400, // NDR
-  leafToHostBandwidth: 400, // NDR
-};
+import {
+  buildFabricSwitches,
+  getSwitchModel,
+  type FabricSwitch,
+} from "@/utils/fabricInventory";
 
 /**
- * Derive fabric config from the cluster's actual HCA port rates.
- * All switches in a DGX SuperPOD match the host HCA speed.
+ * The switch model as a label, e.g. "NVIDIA QM9700 (NDR)". The model itself
+ * comes from the shared fabric inventory; only the generation suffix is
+ * added here, for the detail panel.
  */
-function deriveFabricConfig(cluster: ClusterConfig): FabricTierConfig {
-  // Read port rate from first node's first HCA
-  const firstPort = cluster.nodes[0]?.hcas?.[0]?.ports?.[0];
-  const portRate = (firstPort?.rate || 400) as 100 | 200 | 400 | 800;
-  const hcaCount = cluster.nodes[0]?.hcas?.length || 8;
-  return {
-    spineCount: DEFAULT_FABRIC_CONFIG.spineCount,
-    leafCount: hcaCount,
-    spineToLeafBandwidth: portRate,
-    leafToHostBandwidth: portRate,
-  };
-}
-
-/**
- * Get the correct switch model name for a given IB speed.
- */
-function getSwitchModel(bandwidth: number): string {
-  if (bandwidth >= 800) return "NVIDIA QM9790 (XDR)";
-  if (bandwidth >= 400) return "NVIDIA QM9700 (NDR)";
-  if (bandwidth >= 200) return "NVIDIA QM8790 (HDR)";
-  return "NVIDIA QM8700 (EDR)";
+function switchModelLabel(bandwidth: number): string {
+  const generation =
+    bandwidth >= 800
+      ? "XDR"
+      : bandwidth >= 400
+        ? "NDR"
+        : bandwidth >= 200
+          ? "HDR"
+          : "EDR";
+  return `NVIDIA ${getSwitchModel(bandwidth)} (${generation})`;
 }
 
 // Helper to convert bandwidth to line width
@@ -106,7 +87,6 @@ const getLinkColor = (
 
 interface InfiniBandMapProps {
   cluster: ClusterConfig;
-  fabricConfig?: FabricTierConfig;
   highlightedNodes?: string[];
   highlightedSwitches?: string[];
 }
@@ -118,6 +98,8 @@ interface FabricNode {
   status: "active" | "down" | "degraded";
   x: number;
   y: number;
+  /** Switches only: the LID the InfiniBand tools address them by. */
+  lid?: number;
 }
 
 interface FabricLink {
@@ -133,11 +115,28 @@ const EMPTY_SWITCH_ARRAY: string[] = [];
 
 export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
   cluster,
-  fabricConfig: fabricConfigProp,
   highlightedNodes,
   highlightedSwitches,
 }) => {
-  const fabricConfig = fabricConfigProp || deriveFabricConfig(cluster);
+  /**
+   * The switches come from the shared fabric inventory, the same call
+   * ibswitches and the cluster topology make. This component used to derive
+   * its own, so a switch clicked here had no LID and could not be matched to
+   * anything the terminal printed.
+   */
+  const fabricSwitches = useMemo(
+    () => buildFabricSwitches(cluster.nodes),
+    [cluster.nodes],
+  );
+  const spineSwitches = useMemo(
+    () => fabricSwitches.filter((sw) => sw.role === "spine"),
+    [fabricSwitches],
+  );
+  const leafSwitches = useMemo(
+    () => fabricSwitches.filter((sw) => sw.role === "leaf"),
+    [fabricSwitches],
+  );
+  const fabricRate = fabricSwitches[0]?.rate ?? 400;
   // Use stable references for empty arrays to prevent D3 useEffect re-runs
   const stableHighlightedNodes = highlightedNodes?.length
     ? highlightedNodes
@@ -189,18 +188,19 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
     const leafY = height * 0.45;
     const hostY = height * 0.8;
 
-    // Spine positions (use config)
-    const spineCount = fabricConfig.spineCount;
-    const spineNodes = Array.from({ length: spineCount }, (_, i) => ({
-      id: `spine-${i}`,
+    // Spine positions, one per switch in the inventory
+    const spineCount = spineSwitches.length;
+    const spineNodes = spineSwitches.map((sw, i) => ({
+      id: `spine-${sw.index}`,
       x: (width / (spineCount + 1)) * (i + 1),
       y: spineY,
     }));
 
-    // Leaf positions (use config, capped by cluster size)
-    const leafCount = Math.min(cluster.nodes.length, fabricConfig.leafCount);
-    const leafNodes = Array.from({ length: leafCount }, (_, i) => ({
-      id: `leaf-${i}`,
+    // Leaf positions. There is one leaf per rail whatever the node count,
+    // so this is not capped by how many hosts are in the cluster.
+    const leafCount = leafSwitches.length;
+    const leafNodes = leafSwitches.map((sw, i) => ({
+      id: `leaf-${sw.index}`,
       x: (width / (leafCount + 1)) * (i + 1),
       y: leafY,
     }));
@@ -251,7 +251,7 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
     });
 
     return links;
-  }, [cluster, fabricConfig, width, height]);
+  }, [cluster, spineSwitches, leafSwitches, width, height]);
 
   // Disable particle animations when user prefers reduced motion
   const { particleCount } = useNetworkAnimation({
@@ -284,31 +284,33 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
     // Scale node sizes based on container width
     const scaleFactor = Math.max(0.5, Math.min(1, width / 1000));
 
-    // Spine switches (top tier) - use config
-    const spineCount = fabricConfig.spineCount;
-    for (let i = 0; i < spineCount; i++) {
+    // Spine switches (top tier), from the shared inventory
+    const spineCount = spineSwitches.length;
+    spineSwitches.forEach((sw, i) => {
       nodes.push({
-        id: `spine-${i}`,
+        id: `spine-${sw.index}`,
         type: "spine",
-        label: `Spine Switch ${i + 1}`,
+        label: `Spine ${sw.index}`,
+        lid: sw.lid,
         status: "active",
         x: (width / (spineCount + 1)) * (i + 1),
         y: spineY,
       });
-    }
+    });
 
-    // Leaf switches (middle tier) - use config, capped by cluster size
-    const leafCount = Math.min(cluster.nodes.length, fabricConfig.leafCount);
-    for (let i = 0; i < leafCount; i++) {
+    // Leaf (rail) switches (middle tier), one per rail
+    const leafCount = leafSwitches.length;
+    leafSwitches.forEach((sw, i) => {
       nodes.push({
-        id: `leaf-${i}`,
+        id: `leaf-${sw.index}`,
         type: "leaf",
-        label: `R${i}`,
+        label: `R${sw.index}`,
+        lid: sw.lid,
         status: "active",
         x: (width / (leafCount + 1)) * (i + 1),
         y: leafY,
       });
-    }
+    });
 
     // Host nodes (bottom tier)
     const nodeSpacing = width / (cluster.nodes.length + 1);
@@ -338,7 +340,7 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
           source: spine,
           target: leaf,
           status: "active",
-          speed: bandwidthLabel(fabricConfig.spineToLeafBandwidth),
+          speed: bandwidthLabel(fabricRate),
         });
       });
     });
@@ -350,7 +352,7 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
           source: leaf,
           target: host,
           status: host.status === "active" ? "active" : "down",
-          speed: bandwidthLabel(fabricConfig.leafToHostBandwidth),
+          speed: bandwidthLabel(fabricRate),
         });
       });
     });
@@ -381,8 +383,7 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
       .attr("stroke-width", (d) => {
         const isBackbone =
           d.source.type === "spine" || d.target.type === "spine";
-        if (isBackbone)
-          return bandwidthToWidth(fabricConfig.spineToLeafBandwidth);
+        if (isBackbone) return bandwidthToWidth(fabricRate);
         return 1.5;
       })
       .attr("stroke-dasharray", (d) => (d.status === "active" ? "0" : "5,5"))
@@ -744,10 +745,7 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
               // Spine-leaf link
               line
                 .attr("stroke", "#10B981")
-                .attr(
-                  "stroke-width",
-                  bandwidthToWidth(fabricConfig.spineToLeafBandwidth),
-                )
+                .attr("stroke-width", bandwidthToWidth(fabricRate))
                 .attr("opacity", 0.7);
             }
           });
@@ -755,23 +753,22 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
       .on("click", function (event, d) {
         event.stopPropagation();
         if (d.type === "spine" || d.type === "leaf") {
-          // Calculate connected nodes based on switch type
+          // The switch this box stands for, from the shared inventory.
+          const sw: FabricSwitch | undefined = (
+            d.type === "spine" ? spineSwitches : leafSwitches
+          ).find((candidate) => `${d.type}-${candidate.index}` === d.id);
+
           const connectedNodes: string[] = [];
-          let portCount: number;
-          let bandwidth: string;
+          // A QM97xx has 64 ports whatever is plugged into it; how many are
+          // in use is activePortCount below.
+          const portCount = sw?.portCount ?? 64;
+          const bandwidth = bandwidthLabel(sw?.rate ?? fabricRate);
 
           if (d.type === "spine") {
-            // Spine connects to all leaf switches
-            portCount = leafCount * 2; // 2 ports per leaf connection for redundancy
-            bandwidth = bandwidthLabel(fabricConfig.spineToLeafBandwidth);
             for (let i = 0; i < leafCount; i++) {
-              connectedNodes.push(`Leaf ${i + 1}`);
+              connectedNodes.push(`Rail ${i}`);
             }
           } else {
-            // Leaf (Rail) connects to ALL hosts + spines
-            portCount = spineCount + hostNodes.length;
-            bandwidth = bandwidthLabel(fabricConfig.leafToHostBandwidth);
-
             hostNodes.forEach((h) => {
               connectedNodes.push(h.label.replace("dgx-", ""));
             });
@@ -785,11 +782,11 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
           // Calculate active port count from connected hosts' HCA state
           let computedActivePortCount = 0;
           if (d.type === "spine") {
-            // Spine: all leaf ports assumed active when spine is active
-            computedActivePortCount = d.status === "active" ? portCount : 0;
+            // Spine: one port per leaf it uplinks
+            computedActivePortCount = d.status === "active" ? leafCount : 0;
           } else {
             // Leaf (Rail): count hosts with active HCA for this rail
-            const leafIdx = parseInt(d.id.split("-")[1]);
+            const leafIdx = sw?.index ?? 0;
             let activeHosts = 0;
             clusterRef.current.nodes.forEach((host) => {
               const hca = host.hcas[leafIdx];
@@ -800,15 +797,17 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
             computedActivePortCount = spineCount + activeHosts;
           }
 
-          // Derive throughput from connected hosts' HCA port rates
-          const connectedHosts =
+          // Derive throughput from the HCA ports this switch actually serves.
+          // A rail leaf only sees HCA <index> of every host; a spine sits
+          // above every rail, so it sees them all.
+          const servedHcas = (host: DGXNode) =>
             d.type === "spine"
-              ? clusterRef.current.nodes
-              : clusterRef.current.nodes; // Rail connects to ALL hosts
-          const activePortRate = connectedHosts.reduce(
+              ? host.hcas
+              : host.hcas.filter((_, idx) => idx === sw?.index);
+          const activePortRate = clusterRef.current.nodes.reduce(
             (sum, host) =>
               sum +
-              host.hcas.reduce(
+              servedHcas(host).reduce(
                 (hcaSum, hca) =>
                   hcaSum +
                   hca.ports
@@ -833,12 +832,11 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
               connectedNodes,
               throughput,
               temperature: switchTemp,
-              model: getSwitchModel(
-                d.type === "spine"
-                  ? fabricConfig.spineToLeafBandwidth
-                  : fabricConfig.leafToHostBandwidth,
-              ),
-              firmwareVersion: "29.2008.1234",
+              model: switchModelLabel(sw?.rate ?? fabricRate),
+              firmwareVersion: sw?.spec.firmwareVersion ?? "",
+              name: sw?.name,
+              lid: sw?.lid,
+              guid: sw?.guid,
             },
           });
         } else if (d.type === "host") {
@@ -911,7 +909,9 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     cluster.nodes.length,
-    fabricConfig,
+    spineSwitches,
+    leafSwitches,
+    fabricRate,
     stableHighlightedNodes,
     stableHighlightedSwitches,
     width,
@@ -1119,16 +1119,17 @@ export const InfiniBandMap: React.FC<InfiniBandMapProps> = ({
           connections.
         </p>
         <p>
-          • Rail-optimized fat-tree: {fabricConfig.spineCount} spine,{" "}
-          {fabricConfig.leafCount} rail (leaf) switches
+          • Rail-optimized fat-tree: {spineSwitches.length} spine,{" "}
+          {leafSwitches.length} rail (leaf) switches, LIDs{" "}
+          {spineSwitches[0]?.lid}-{leafSwitches[leafSwitches.length - 1]?.lid}
         </p>
         <p>
-          • Each host connects to all {fabricConfig.leafCount} rails (HCA N →
-          Rail N)
+          • Each host connects to all {leafSwitches.length} rails (HCA N → Rail
+          N)
         </p>
         <p>
-          • Spine↔Leaf: {bandwidthLabel(fabricConfig.spineToLeafBandwidth)} |
-          Rail↔Host: {bandwidthLabel(fabricConfig.leafToHostBandwidth)}
+          • Spine↔Leaf: {bandwidthLabel(fabricRate)} | Rail↔Host:{" "}
+          {bandwidthLabel(fabricRate)}
         </p>
       </div>
     </div>
