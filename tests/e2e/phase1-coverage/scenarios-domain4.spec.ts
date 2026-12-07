@@ -1,14 +1,14 @@
-import { test, expect } from '@playwright/test';
-import { createHelper } from '../setup/test-helpers';
+import { test, expect } from "@playwright/test";
+import { createHelper } from "../setup/test-helpers";
 
-test.describe('Domain 4 Lab Scenarios', () => {
+test.describe("Domain 4 Lab Scenarios", () => {
   test.beforeEach(async ({ page }) => {
     const helper = await createHelper(page);
     await helper.navigateToSimulator();
   });
 
-  test.describe('Scenario Loading and Navigation', () => {
-    test('should navigate to labs section', async ({ page }) => {
+  test.describe("Scenario Loading and Navigation", () => {
+    test("should navigate to labs section", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -17,17 +17,19 @@ test.describe('Domain 4 Lab Scenarios', () => {
       await expect(page.locator('[data-testid="labs-list"]')).toBeVisible();
     });
 
-    test('should display Domain 4 lab cards', async ({ page }) => {
+    test("should display Domain 4 lab cards", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
 
       // Should show Domain 4 section
       await expect(page.locator('[data-testid="domain-4-card"]')).toBeVisible();
-      await expect(page.locator('text=Cluster Test & Verification')).toBeVisible();
+      await expect(
+        page.locator("text=Cluster Test & Verification"),
+      ).toBeVisible();
     });
 
-    test('should start Domain 4 lab when button clicked', async ({ page }) => {
+    test("should start Domain 4 lab when button clicked", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -37,12 +39,14 @@ test.describe('Domain 4 Lab Scenarios', () => {
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
       // Wait for lab workspace to appear
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
     });
   });
 
-  test.describe('Lab Workspace UI', () => {
-    test('should show scenario title and difficulty', async ({ page }) => {
+  test.describe("Lab Workspace UI", () => {
+    test("should show scenario title and difficulty", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -51,14 +55,16 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Should show scenario information
       const labWorkspace = page.locator('[data-testid="lab-workspace"]');
-      await expect(labWorkspace.locator('h2')).toBeVisible();
+      await expect(labWorkspace.locator("h2")).toBeVisible();
     });
 
-    test('should show step progress bar', async ({ page }) => {
+    test("should show step progress bar", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -66,13 +72,15 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Progress bar should be visible
-      await expect(page.locator('text=Step 1 of')).toBeVisible();
+      await expect(page.locator("text=Step 1 of")).toBeVisible();
     });
 
-    test('should show objectives for current step', async ({ page }) => {
+    test("should show objectives for current step", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -80,13 +88,15 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Objectives section should be visible
-      await expect(page.locator('text=OBJECTIVES')).toBeVisible();
+      await expect(page.locator("text=OBJECTIVES")).toBeVisible();
     });
 
-    test('should show exit button', async ({ page }) => {
+    test("should show exit button", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -94,15 +104,19 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Exit button should be present
-      await expect(page.locator('[data-testid="lab-workspace"] button[title="Exit Lab"]')).toBeVisible();
+      await expect(
+        page.locator('[data-testid="lab-workspace"] button[title="Exit Lab"]'),
+      ).toBeVisible();
     });
   });
 
-  test.describe('Command Execution in Lab Context', () => {
-    test('should allow terminal commands during lab', async ({ page }) => {
+  test.describe("Command Execution in Lab Context", () => {
+    test("should allow terminal commands during lab", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -110,16 +124,20 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Terminal should still be accessible
-      await helper.typeCommand('nvidia-smi');
+      await helper.typeCommand("nvidia-smi");
       await helper.waitForCommandOutput();
 
-      await helper.verifyOutputContains('GPU');
+      await helper.verifyOutputContains("GPU");
     });
 
-    test('should track command execution for step validation', async ({ page }) => {
+    test("should track command execution for step validation", async ({
+      page,
+    }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -127,17 +145,19 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Execute a diagnostic command
-      await helper.typeCommand('dcgmi diag -r 1');
+      await helper.typeCommand("dcgmi diag -r 1");
       await helper.waitForCommandOutput();
 
       // The lab should register the command execution
-      await helper.verifyOutputContains('DCGM');
+      await helper.verifyOutputContains("DCGM");
     });
 
-    test('should show suggested commands in lab panel', async ({ page }) => {
+    test("should show suggested commands in lab panel", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -145,16 +165,22 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Should show suggested commands section
       const labWorkspace = page.locator('[data-testid="lab-workspace"]');
-      await expect(labWorkspace.locator('text=SUGGESTED COMMANDS').or(labWorkspace.locator('text=Expected'))).toBeVisible();
+      await expect(
+        labWorkspace
+          .locator("text=SUGGESTED COMMANDS")
+          .or(labWorkspace.locator("text=Expected")),
+      ).toBeVisible();
     });
   });
 
-  test.describe('Hints System', () => {
-    test('should show hints section in lab panel', async ({ page }) => {
+  test.describe("Hints System", () => {
+    test("should show hints section in lab panel", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -162,14 +188,20 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Hints section should exist
       const labWorkspace = page.locator('[data-testid="lab-workspace"]');
-      await expect(labWorkspace.getByRole('heading', { name: /HINTS/i })).toBeVisible();
+      await expect(
+        labWorkspace.getByRole("heading", { name: /HINTS/i }),
+      ).toBeVisible();
     });
 
-    test('should allow getting hints via terminal command', async ({ page }) => {
+    test("should allow getting hints via terminal command", async ({
+      page,
+    }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -177,10 +209,12 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Type hint command in terminal
-      await helper.typeCommand('hint');
+      await helper.typeCommand("hint");
       await helper.waitForCommandOutput();
 
       // Should show hint or hint-related message
@@ -189,8 +223,8 @@ test.describe('Domain 4 Lab Scenarios', () => {
     });
   });
 
-  test.describe('Lab Exit and Progress', () => {
-    test('should exit lab when exit button clicked', async ({ page }) => {
+  test.describe("Lab Exit and Progress", () => {
+    test("should exit lab when exit button clicked", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -198,16 +232,22 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Click exit button
-      await page.locator('[data-testid="lab-workspace"] button[title="Exit Lab"]').click();
+      await page
+        .locator('[data-testid="lab-workspace"] button[title="Exit Lab"]')
+        .click();
 
       // Lab workspace should close
-      await expect(page.locator('[data-testid="lab-workspace"]')).not.toBeVisible({ timeout: 5000 });
+      await expect(
+        page.locator('[data-testid="lab-workspace"]'),
+      ).not.toBeVisible({ timeout: 5000 });
     });
 
-    test('should show all steps overview in lab panel', async ({ page }) => {
+    test("should show all steps overview in lab panel", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -215,13 +255,15 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Should show "ALL STEPS" section
-      await expect(page.locator('text=ALL STEPS')).toBeVisible();
+      await expect(page.locator("text=ALL STEPS")).toBeVisible();
     });
 
-    test('should show learning objectives', async ({ page }) => {
+    test("should show learning objectives", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -229,15 +271,17 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Should show what you'll learn section
-      await expect(page.locator('text=WHAT YOU')).toBeVisible();
+      await expect(page.locator("text=WHAT YOU")).toBeVisible();
     });
   });
 
-  test.describe('Responsive Lab Panel', () => {
-    test('should show lab panel on desktop viewport', async ({ page }) => {
+  test.describe("Responsive Lab Panel", () => {
+    test("should show lab panel on desktop viewport", async ({ page }) => {
       await page.setViewportSize({ width: 1920, height: 1080 });
 
       const helper = await createHelper(page);
@@ -248,7 +292,9 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain4Card = page.locator('[data-testid="domain-4-card"]');
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
 
       // Lab panel should be visible on desktop
       const labWorkspace = page.locator('[data-testid="lab-workspace"]');
@@ -257,7 +303,7 @@ test.describe('Domain 4 Lab Scenarios', () => {
       expect(boundingBox!.width).toBeGreaterThan(400);
     });
 
-    test('should adapt to laptop viewport', async ({ page }) => {
+    test("should adapt to laptop viewport", async ({ page }) => {
       await page.setViewportSize({ width: 1366, height: 768 });
 
       const helper = await createHelper(page);
@@ -269,12 +315,14 @@ test.describe('Domain 4 Lab Scenarios', () => {
       await domain4Card.locator('button:has-text("Start Labs")').click();
 
       // Lab workspace should still be functional
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
     });
   });
 
-  test.describe('Multiple Domain Labs', () => {
-    test('should be able to start Domain 1 lab', async ({ page }) => {
+  test.describe("Multiple Domain Labs", () => {
+    test("should be able to start Domain 1 lab", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -283,10 +331,12 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain1Card = page.locator('[data-testid="domain-1-card"]');
       await domain1Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
     });
 
-    test('should be able to start Domain 5 lab', async ({ page }) => {
+    test("should be able to start Domain 5 lab", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -295,21 +345,25 @@ test.describe('Domain 4 Lab Scenarios', () => {
       const domain5Card = page.locator('[data-testid="domain-5-card"]');
       await domain5Card.locator('button:has-text("Start Labs")').click();
 
-      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="lab-workspace"]')).toBeVisible({
+        timeout: 10000,
+      });
     });
   });
 
-  test.describe('Practice Exam Access', () => {
-    test('should show practice exam card', async ({ page }) => {
+  test.describe("Practice Exam Access", () => {
+    test("should show practice exam card", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
 
       // Practice exam card should be visible
-      await expect(page.locator('[data-testid="practice-exam-card"]')).toBeVisible();
+      await expect(
+        page.locator('[data-testid="practice-exam-card"]'),
+      ).toBeVisible();
     });
 
-    test('should be able to start practice exam', async ({ page }) => {
+    test("should be able to start practice exam", async ({ page }) => {
       const helper = await createHelper(page);
 
       await helper.navigateToLabs();
@@ -318,7 +372,11 @@ test.describe('Domain 4 Lab Scenarios', () => {
       await page.locator('button:has-text("Begin Practice Exam")').click();
 
       // Exam workspace should appear (different from lab workspace)
-      await expect(page.locator('[data-testid="lab-workspace"]').or(page.locator('text=Exam').first())).toBeVisible({ timeout: 10000 });
+      await expect(
+        page
+          .locator('[data-testid="lab-workspace"]')
+          .or(page.locator("text=Exam").first()),
+      ).toBeVisible({ timeout: 10000 });
     });
   });
 });
