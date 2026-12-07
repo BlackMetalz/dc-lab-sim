@@ -307,18 +307,24 @@ export function About() {
               <span className="text-white font-medium">
                 Data Center Lab Simulator
               </span>{" "}
-              is a browser-based training environment for the{" "}
+              is a browser-based learning environment for{" "}
               <span className="text-nvidia-green font-medium">
-                NCP-AII certification exam
+                NVIDIA AI infrastructure
               </span>
-              . It lets you practice datacenter administration commands and
-              troubleshooting workflows without needing physical DGX hardware.
+              : DGX systems, InfiniBand fabrics, and the administration and
+              troubleshooting tools that run them. It lets you practice real
+              commands without needing physical hardware.
             </p>
             <p>
-              The simulator covers the full exam blueprint across all five
-              domains: Systems & Server Bring-Up, Physical Layer Management,
-              Control Plane Installation, Cluster Test & Verification, and
-              Troubleshooting & Optimization.
+              Its coverage is organised around the{" "}
+              <span className="text-nvidia-green font-medium">
+                NCP-AII certification exam
+              </span>{" "}
+              blueprint — Systems &amp; Server Bring-Up, Physical Layer
+              Management, Control Plane Installation, Cluster Test &amp;
+              Verification, and Troubleshooting &amp; Optimization — because
+              that blueprint is a good map of the job. More topics outside it
+              are being added over time.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
               {[

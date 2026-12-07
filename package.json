@@ -1,7 +1,7 @@
 {
   "name": "dc-lab-sim",
   "version": "1.6.1",
-  "description": "Browser-based datacenter lab simulator for NCP-AII certification exam prep",
+  "description": "Browser-based learning environment for NVIDIA AI infrastructure: DGX systems, InfiniBand fabrics and the tools that run them",
   "author": "Sean Boerhout",
   "license": "MIT",
   "homepage": "https://www.dclabsim.com",

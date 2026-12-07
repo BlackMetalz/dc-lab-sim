@@ -176,8 +176,8 @@ ${guidance}
   }
 
   // variant === "full" (default)
-  const line1 = "Data Center Lab Simulator";
-  const line2 = `NCP-AII Certification Practice v${import.meta.env.VITE_APP_VERSION}`;
+  const line1 = `Data Center Lab Simulator v${import.meta.env.VITE_APP_VERSION}`;
+  const line2 = "AI Infrastructure Learning Environment";
 
   const box = [
     `\x1b[1;32m╔${rule}╗`,
@@ -186,11 +186,11 @@ ${guidance}
     `╚${rule}╝\x1b[0m`,
   ].join("\n");
 
-  // Description: visible "  Simulated DGX cluster for NCP-AII exam prep." = 48 cols
+  // Description: visible "  Simulated DGX cluster. Learn the tools, then the exam." = 56 cols
   const desc =
-    w >= 48
-      ? `  Simulated DGX cluster for \x1b[1mNCP-AII\x1b[0m exam prep.`
-      : `  Simulated DGX cluster for\n  \x1b[1mNCP-AII\x1b[0m exam prep.`;
+    w >= 56
+      ? `  Simulated \x1b[1mDGX\x1b[0m cluster. Learn the tools, then the exam.`
+      : `  Simulated \x1b[1mDGX\x1b[0m cluster.\n  Learn the tools, then the exam.`;
 
   return `${box}
 

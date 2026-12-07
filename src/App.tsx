@@ -370,7 +370,7 @@ function App() {
                 </span>
                 <span className="hidden sm:inline">&bull;</span>
                 <span className="hidden sm:inline">
-                  NCP-AII Training Environment
+                  NVIDIA AI Infrastructure Learning Environment
                 </span>
               </div>
             </div>

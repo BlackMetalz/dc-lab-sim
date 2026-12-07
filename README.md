@@ -9,9 +9,9 @@
 ![React](https://img.shields.io/badge/React_18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
 
-**The most comprehensive browser-based training environment for the NCP-AII certification exam.**
+**Browser-based learning environment for NVIDIA AI infrastructure.**
 
-Practice on a simulated 8-node DGX SuperPOD with 64 GPUs. No hardware required.
+DGX systems, InfiniBand fabrics, and the tools that run them, on a simulated 8-node DGX SuperPOD with 64 GPUs. No hardware required. Coverage is organised around the NCP-AII certification blueprint.
 
 ![Demo](docs/demo.gif)
 

@@ -2,10 +2,10 @@
 
 ## Project Overview
 
-Browser-based training environment for the NVIDIA NCP-AII certification exam. Users practice datacenter commands in a simulated terminal (xterm.js) with realistic output from a virtual 8-node DGX SuperPOD (64 GPUs). Story-driven scenarios, fault injection, tiered learning progression, and spaced repetition (SM-2) replace static flashcards with hands-on muscle memory.
+Browser-based learning environment for NVIDIA AI infrastructure: DGX systems, InfiniBand fabrics, GPU cluster management, and the CLI tools that run them. Users practice datacenter commands in a simulated terminal (xterm.js) with realistic output from a virtual 8-node DGX SuperPOD (64 GPUs). Story-driven scenarios, fault injection, tiered learning progression, and spaced repetition (SM-2) replace static flashcards with hands-on muscle memory. Coverage is organised around the NVIDIA NCP-AII certification blueprint, which is a good map of the job, but is not limited to it.
 
-**Live site:** https://www.dclabsim.com
-**Repo:** https://github.com/Seanbo5386/dc-lab-sim
+**This repo:** https://github.com/BlackMetalz/dc-lab-sim (a fork)
+**Upstream:** https://github.com/Seanbo5386/dc-lab-sim — live at https://www.dclabsim.com
 **License:** MIT
 
 ## Tech Stack
@@ -16,7 +16,6 @@ Browser-based training environment for the NVIDIA NCP-AII certification exam. Us
 | Terminal      | xterm.js (FitAddon + WebLinksAddon)                      |
 | State         | Zustand 4 with persist middleware (localStorage)         |
 | Visualization | D3.js (topology), Recharts (metrics)                     |
-| Auth & Sync   | AWS Amplify Gen 2 (Cognito + DynamoDB) -- optional       |
 | Build         | Vite 5, path alias `@` -> `./src`                        |
 | Testing       | Vitest + React Testing Library (unit), Playwright (E2E)  |
 | Lint/Format   | ESLint, Prettier, Husky + lint-staged pre-commit         |
@@ -41,13 +40,13 @@ Pre-commit hook (Husky + lint-staged) auto-runs ESLint and Prettier on staged `.
 
 ```
 src/
-├── components/          # ~75 React components (functional only)
+├── components/          # ~50 React components (functional only)
 │   └── __tests__/       # Component unit tests
 ├── simulators/          # 23 command-output simulators + BaseSimulator
 │   └── __tests__/       # Simulator unit tests
 ├── cli/                 # Data-driven CLI framework (command routing, validation)
 │   └── __tests__/       # CLI unit tests
-├── store/               # 7 Zustand stores with persist middleware
+├── store/               # 6 Zustand stores with persist middleware
 │   └── __tests__/       # Store unit tests
 ├── data/                # JSON scenario/question/command data + TS hardware specs
 │   └── output/          # 180+ JSON command definitions by category
@@ -60,7 +59,6 @@ src/
 └── main.tsx             # Entry point
 tests/
 └── e2e/                 # Playwright E2E specs
-amplify/                 # AWS Amplify Gen 2 backend (auth + data)
 ```
 
 ## Architecture
@@ -69,17 +67,19 @@ amplify/                 # AWS Amplify Gen 2 backend (auth + data)
 
 Two modes:
 
-- **Normal mode**: AppHeader (5 tabs) + main content + footer + optional sidebars
+- **Normal mode**: AppHeader (6 tabs) + main content + footer + optional sidebars
 - **Mission mode**: MissionModeBar + SimulatorView (full-screen terminal with instruction panel)
 
-**Tabs:** `simulator` | `labs` | `exams` | `reference` | `about`
+**Tabs:** `simulator` | `labs` | `topology` | `exams` | `reference` | `about`
+
+(The `exams` tab is labelled **Certification** in the UI; the key is kept so stored state still resolves.)
 
 Non-default views are lazy-loaded with `React.lazy()` + `Suspense`.
 
 **Overlay system** (z-ordered modals):
-MissionBriefing, NarrativeResolution, ExamWorkspace, IncidentWorkspace, AfterActionReview, ExamGauntlet, StudyDashboard, SpacedReviewDrill, WhichToolQuiz, ToolMasteryQuiz, XIDDrillQuiz, SpotlightTour, WelcomeScreen, ConfirmModal
+MissionBriefing, NarrativeResolution, IncidentWorkspace, AfterActionReview, SpacedReviewDrill, WhichToolQuiz, ToolMasteryQuiz, XIDDrillQuiz, SpotlightTour, WelcomeScreen, ConfirmModal
 
-**Toast notifications:** FaultToast, SyncToast, AuthToast, TierUnlockNotification
+**Toast notifications:** FaultToast, TierUnlockNotification
 
 ### Simulator Pattern
 
@@ -126,9 +126,7 @@ All stores use `persist` middleware with localStorage:
 | `learningProgressStore` | Quiz scores, tool usage, tier progress, spaced repetition   |
 | `scenarioContext`       | Active scenario step state during missions                  |
 | `learningStore`         | Generic learning state (complements learningProgressStore)  |
-| `authToastStore`        | Auth notification queue                                     |
 | `faultToastStore`       | Fault injection notification queue                          |
-| `syncToastStore`        | Cloud sync status notifications                             |
 | `tierNotificationStore` | Tier unlock notifications with family metadata              |
 
 **Zustand mock pattern** (used throughout tests):
@@ -263,14 +261,12 @@ Switch from dashboard dropdown. All simulators, specs, and topologies adapt:
 
 - `src/data/__tests__/` validates JSON schema integrity for scenarios, questions, and command definitions
 
-## Cloud Sync (Optional)
+## No Backend
 
-AWS Amplify Gen 2 backend in `amplify/`:
-
-- **Auth:** Cognito user pool (email/password)
-- **Data models:** UserProgress (simulationData, learningProgress) + Feedback (category, message)
-- **Owner-based authorization:** each user only sees own data
-- App works fully offline without backend -- auth calls fail silently
+This fork has no server side: no accounts, no cloud sync, no server-side
+feedback. All state lives in the browser's local storage, and the Feedback
+modal links to the fork's issue tracker. Build-level constants live in
+`src/constants/buildConfig.ts`.
 
 ## Key Utilities
 
@@ -282,7 +278,6 @@ AWS Amplify Gen 2 backend in `amplify/`:
 | `spacedRepetition.ts`      | SM-2 algorithm for review scheduling              |
 | `tierProgressionEngine.ts` | Tier unlock logic and progress tracking           |
 | `clusterFactory.ts`        | Build cluster state for given architecture        |
-| `cloudSync.ts`             | Amplify sync orchestration                        |
 | `tabCompletion.ts`         | Terminal tab completion engine                    |
 | `pipeHandler.ts`           | Shell pipe operator support                       |
 | `hintManager.ts`           | Context-aware hint generation during scenarios    |
@@ -297,7 +292,7 @@ AWS Amplify Gen 2 backend in `amplify/`:
 - **No `any` type** -- use proper types or `unknown`
 - **No `console.log`** -- use logger utility
 - **Version** injected from package.json via `VITE_APP_VERSION`
-- **Chunk splitting** -- d3, recharts, xterm, amplify are manual chunks in vite.config.ts
+- **Chunk splitting** -- d3, recharts, xterm are manual chunks in vite.config.ts
 
 ## Development Workflow
 

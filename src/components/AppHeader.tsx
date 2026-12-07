@@ -102,7 +102,7 @@ export function AppHeader({
                       Data Center Lab Simulator
                     </h1>
                     <p className="text-xs text-gray-400">
-                      NCP-AII Certification Training Environment
+                      NVIDIA AI Infrastructure Learning Environment
                     </p>
                   </div>
                 </div>
