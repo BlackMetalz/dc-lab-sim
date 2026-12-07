@@ -122,8 +122,8 @@ interface Layout {
  * Each GPU owns a column and its dedicated adapter sits directly above it.
  * Two columns share a PCIe switch, which is centred over them and bracketed,
  * so the PCIe domain -- what actually hangs off one switch -- is visible
- * rather than implied by crossing lines. Four adapters are packaged as one
- * network module, drawn as a band behind the adapter row.
+ * rather than implied by crossing lines. Four adapter ASICs are packaged on
+ * one Cedar-7 interposer board, drawn as a band behind the adapter row.
  */
 function layout(
   topo: DGXInternalTopology,
@@ -213,7 +213,7 @@ function layout(
     i = end + 1;
   }
 
-  // --- Network modules: four adapters each, one per CPU socket -----------
+  // --- Cedar-7 modules: four adapter ASICs each, one per CPU socket ------
   const perModule = 4;
   const moduleCount = Math.ceil(nics.length / perModule);
   for (let m = 0; m < moduleCount; m++) {
@@ -225,7 +225,7 @@ function layout(
       y: row(0.44),
       w: spanW(from, to) + 16,
       h: row(0.6) - row(0.44),
-      label: `NETWORK MODULE ${m} - ${to - from + 1}x ConnectX-7 - CPU ${m}`,
+      label: `CEDAR-7 MODULE ${m} - ${to - from + 1}x ConnectX-7 ASIC - CPU ${m}`,
       style: "module",
     });
   }

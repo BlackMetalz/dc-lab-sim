@@ -149,7 +149,7 @@ describe("NodeInternalsView", () => {
     // easiest way to misread the diagram.
     render(<NodeInternalsView />);
     expect(
-      screen.getByText(/A network module is physical packaging/i),
+      screen.getByText(/A Cedar-7 module is physical packaging/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/not a PCIe boundary/i)).toBeInTheDocument();
   });

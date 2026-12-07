@@ -303,7 +303,7 @@ function buildDgxH100(): DGXInternalTopology {
       interfaceName: pair.interfaceName,
       role: "compute-fabric",
       sourcing: "documented",
-      note: `Single-port NDR 400Gb/s, dedicated to GPU ${pair.gpu}. This one-NIC-per-GPU pairing is what makes the east-west fabric rail-optimized: GPU ${pair.gpu} on every node talks over the same rail.`,
+      note: `Single-port NDR 400Gb/s, dedicated to GPU ${pair.gpu}. Not a card in a slot: this is one of four ConnectX-7 ASICs on Cedar-7 module ${pair.module}. This one-NIC-per-GPU pairing is what makes the east-west fabric rail-optimized: GPU ${pair.gpu} on every node talks over the same rail.`,
     });
 
     // GPU and its NIC both hang off the shared PCIe switch.

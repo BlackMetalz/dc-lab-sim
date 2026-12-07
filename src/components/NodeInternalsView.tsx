@@ -296,12 +296,13 @@ export const NodeInternalsView: React.FC = () => {
                 </li>
                 <li>
                   <span className="text-gray-300">
-                    A network module is physical packaging,
+                    A Cedar-7 module is physical packaging,
                   </span>{" "}
-                  not a PCIe boundary: NVIDIA consolidates four ConnectX-7 cards
-                  into one module on an interposer board that reaches the CPUs
-                  at one end and the GPU tray at the other. Each module serves
-                  one CPU socket, so the module split is also the NUMA split.
+                  not a PCIe boundary: NVIDIA consolidates four ConnectX-7 ASICs
+                  onto one interposer board that reaches the CPUs at one end and
+                  the GPU tray at the other. These are not eight loose cards.
+                  Each module serves one CPU socket, so the module split is also
+                  the NUMA split.
                 </li>
                 <li>
                   <span className="text-gray-300">
