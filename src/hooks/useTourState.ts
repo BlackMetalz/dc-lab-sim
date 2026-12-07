@@ -13,6 +13,7 @@ const TOUR_KEYS: Record<TourId, string> = {
   simulator: "ncp-aii-tour-simulator-seen",
   labs: "ncp-aii-tour-labs-seen",
   topology: "ncp-aii-tour-topology-seen",
+  "demo-cluster": "ncp-aii-tour-demo-cluster-seen",
   docs: "ncp-aii-tour-docs-seen",
   exams: "ncp-aii-tour-exams-seen",
   about: "ncp-aii-tour-about-seen",

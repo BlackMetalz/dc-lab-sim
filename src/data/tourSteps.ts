@@ -20,6 +20,7 @@ export type TourId =
   | "simulator"
   | "labs"
   | "topology"
+  | "demo-cluster"
   | "docs"
   | "exams"
   | "about";
@@ -294,10 +295,49 @@ export const TOPOLOGY_TOUR_STEPS: TourStep[] = [
   },
 ];
 
+export const DEMO_CLUSTER_TOUR_STEPS: TourStep[] = [
+  {
+    selector: '[data-tour="demo-cluster-fabrics"]',
+    title: "Five Networks, One at a Time",
+    description:
+      "Compute, storage, in-band, out-of-band and the border, plus a rack elevation. They are drawn one at a time rather than toggled together: at thirty nodes an overlay of all five has nothing legible left in it. Each button carries its switch and link count, so the relative cost of the five is visible before you open any of them.",
+    placement: "bottom",
+  },
+  {
+    selector: '[data-tour="demo-cluster-diagram"]',
+    title: "Lines Stand for Bundles",
+    description:
+      "Thirty nodes on eight rails is 240 cables, so nodes are drawn per rack and each line is labelled with how many links it stands for. A dashed line or box is something this model worked out rather than something NVIDIA published. Click anything to inspect it.",
+    placement: "top",
+  },
+  {
+    selector: '[data-tour="demo-cluster-panels"]',
+    title: "The Arithmetic Behind the Picture",
+    description:
+      "Port budget shows what each switch has left and what it is oversubscribed by. Path trace walks a packet hop by hop and marks the narrowest one. Cables and optics counts the order. Against the RA sets each figure beside the reference architecture and says which way the difference runs.",
+    placement: "top",
+  },
+  {
+    selector: '[data-tour="demo-cluster-inspector"]',
+    title: "Where Each Figure Came From",
+    description:
+      "Every device says whether NVIDIA documents it or whether this model inferred it, and the documented ones link to the page. Thirty nodes is under half a scalable unit, so most per-unit figures in the reference architecture had to be re-derived rather than copied.",
+    placement: "left",
+  },
+  {
+    selector: '[data-tour="demo-cluster-caveats"]',
+    title: "What This Does Not Claim",
+    description:
+      "Storage throughput is not sized here, part numbers are described rather than ordered, and HGX is an OEM baseboard whose port count moves with the vendor. The limits are listed rather than hidden, because a design document that states none is the one to distrust.",
+    placement: "top",
+  },
+];
+
 export const TOUR_STEPS: Record<TourId, TourStep[]> = {
   simulator: SIMULATOR_TOUR_STEPS,
   labs: LABS_TOUR_STEPS,
   topology: TOPOLOGY_TOUR_STEPS,
+  "demo-cluster": DEMO_CLUSTER_TOUR_STEPS,
   docs: DOCS_TOUR_STEPS,
   exams: EXAMS_TOUR_STEPS,
   about: ABOUT_TOUR_STEPS,

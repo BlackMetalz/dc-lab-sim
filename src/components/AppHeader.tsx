@@ -4,6 +4,7 @@ import {
   BookOpen,
   FlaskConical,
   CircuitBoard,
+  Boxes,
   GraduationCap,
   Play,
   Pause,
@@ -21,6 +22,7 @@ export type View =
   | "simulator"
   | "labs"
   | "topology"
+  | "demo-cluster"
   | "exams"
   | "reference"
   | "about";
@@ -253,6 +255,23 @@ export function AppHeader({
               >
                 <CircuitBoard className="w-4 h-4" />
                 <span className="font-medium">Topology</span>
+              </button>
+              <button
+                role="tab"
+                id="tab-demo-cluster"
+                data-tour="tab-demo-cluster"
+                data-testid="nav-demo-cluster"
+                aria-selected={currentView === "demo-cluster"}
+                aria-controls="panel-demo-cluster"
+                onClick={() => onViewChange("demo-cluster")}
+                className={`flex items-center gap-2 px-4 py-3 border-b-2 transition-colors ${
+                  currentView === "demo-cluster"
+                    ? "border-nvidia-green text-nvidia-green"
+                    : "border-transparent text-gray-400 hover:text-gray-200"
+                }`}
+              >
+                <Boxes className="w-4 h-4" />
+                <span className="font-medium">Demo Cluster</span>
               </button>
               <button
                 role="tab"

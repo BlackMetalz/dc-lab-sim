@@ -13,6 +13,7 @@ vi.mock("lucide-react", () => {
     BookOpen: mk("BookOpen"),
     FlaskConical: mk("FlaskConical"),
     CircuitBoard: mk("CircuitBoard"),
+    Boxes: mk("Boxes"),
     GraduationCap: mk("GraduationCap"),
     Play: mk("Play"),
     Pause: mk("Pause"),

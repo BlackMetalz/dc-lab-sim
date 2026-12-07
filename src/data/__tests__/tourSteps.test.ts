@@ -3,6 +3,7 @@ import {
   SIMULATOR_TOUR_STEPS,
   LABS_TOUR_STEPS,
   TOPOLOGY_TOUR_STEPS,
+  DEMO_CLUSTER_TOUR_STEPS,
   DOCS_TOUR_STEPS,
   EXAMS_TOUR_STEPS,
   ABOUT_TOUR_STEPS,
@@ -55,6 +56,11 @@ describe("tourSteps", () => {
   it("ABOUT_TOUR_STEPS has 5 steps with valid structure", () => {
     expect(ABOUT_TOUR_STEPS).toHaveLength(5);
     validateSteps(ABOUT_TOUR_STEPS);
+  });
+
+  it("DEMO_CLUSTER_TOUR_STEPS has 5 steps with valid structure", () => {
+    expect(DEMO_CLUSTER_TOUR_STEPS).toHaveLength(5);
+    validateSteps(DEMO_CLUSTER_TOUR_STEPS);
   });
 
   it("TOUR_STEPS maps all tour IDs", () => {

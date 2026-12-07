@@ -29,6 +29,11 @@ const TopologyView = lazy(() =>
     default: m.TopologyView,
   })),
 );
+const DemoClusterView = lazy(() =>
+  import("./components/DemoClusterView").then((m) => ({
+    default: m.DemoClusterView,
+  })),
+);
 const IncidentWorkspace = lazy(() =>
   import("./components/IncidentWorkspace").then((m) => ({
     default: m.IncidentWorkspace,
@@ -158,6 +163,7 @@ function App() {
       simulator: "simulator",
       labs: "labs",
       topology: "topology",
+      "demo-cluster": "demo-cluster",
       reference: "docs",
       exams: "exams",
       about: "about",
@@ -344,6 +350,8 @@ function App() {
               )}
 
               {currentView === "topology" && <TopologyView />}
+
+              {currentView === "demo-cluster" && <DemoClusterView />}
 
               {currentView === "reference" && <Documentation />}
 
