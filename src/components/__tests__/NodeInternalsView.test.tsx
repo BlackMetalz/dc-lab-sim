@@ -86,7 +86,12 @@ describe("NodeInternalsView", () => {
 
   it("offers a layer toggle per interconnect type", () => {
     render(<NodeInternalsView />);
-    for (const label of ["NVLink", "PCIe", "Inter-socket (UPI)"]) {
+    for (const label of [
+      "NVLink",
+      "PCIe",
+      "Inter-socket (UPI)",
+      "Physical / cabling",
+    ]) {
       expect(screen.getByRole("button", { name: label })).toHaveAttribute(
         "aria-pressed",
         "true",
@@ -99,6 +104,17 @@ describe("NodeInternalsView", () => {
     const nvlink = screen.getByRole("button", { name: /NVLink/i });
     fireEvent.click(nvlink);
     expect(nvlink).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("toggles the physical layer off and back on", () => {
+    // A toggle nobody can see teaches nobody, so the rear panel ships on.
+    render(<NodeInternalsView />);
+    const cabling = screen.getByRole("button", { name: "Physical / cabling" });
+    expect(cabling).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(cabling);
+    expect(cabling).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(cabling);
+    expect(cabling).toHaveAttribute("aria-pressed", "true");
   });
 
   it("highlights matches when searching", () => {
@@ -152,6 +168,70 @@ describe("NodeInternalsView", () => {
       screen.getByText(/A Cedar-7 module is physical packaging/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/not a PCIe boundary/i)).toBeInTheDocument();
+  });
+
+  it("explains the twin-port cage without double-counting its bandwidth", () => {
+    // "Four 800G ports" is the wrong answer and the easy one to reach.
+    render(<NodeInternalsView />);
+    expect(screen.getByText(/Four cages, eight ports/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/its own InfiniBand port with its own LID and GUID/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Twin-port is packaging, not bandwidth sharing/i),
+    ).toBeInTheDocument();
+  });
+
+  it("explains the fiber and the PCIe generation the ports need", () => {
+    render(<NodeInternalsView />);
+    expect(
+      screen.getByText(/One fiber per rail, straight down the column/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/MPO-12\/APC ribbon/i)).toBeInTheDocument();
+    expect(screen.getByText(/Why Gen5 is the floor/i)).toBeInTheDocument();
+    expect(screen.getByText(/never leaves the chassis/i)).toBeInTheDocument();
+  });
+
+  it.each(["osfp", "transceiver", "flat top", "flat-top", "finned", "mpo"])(
+    "warns about the cage profile when searching %s",
+    (term) => {
+      // Unlike the BlueField note this cannot hang off an empty result: most
+      // of these terms do match a component, and the pitfall is about the
+      // switch end of the fiber, which is not in this graph.
+      render(<NodeInternalsView />);
+      fireEvent.change(screen.getByLabelText("Find a component"), {
+        target: { value: term },
+      });
+      expect(screen.getByTestId("cage-profile-note")).toHaveTextContent(
+        /finned-top/i,
+      );
+    },
+  );
+
+  it("keeps showing the hits alongside the cage-profile warning", () => {
+    // The regression the misplaced-branch trap would have caused.
+    render(<NodeInternalsView />);
+    fireEvent.change(screen.getByLabelText("Find a component"), {
+      target: { value: "osfp" },
+    });
+    expect(screen.getByTestId("cage-profile-note")).toBeInTheDocument();
+    expect(screen.getByText(/highlighted/)).toBeInTheDocument();
+    expect(screen.queryByText(/No component matches/)).not.toBeInTheDocument();
+  });
+
+  it("offers to show the physical layer when a hit is hidden behind it", () => {
+    render(<NodeInternalsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Physical / cabling" }));
+    fireEvent.change(screen.getByLabelText("Find a component"), {
+      target: { value: "rail" },
+    });
+    const show = screen.getByRole("button", {
+      name: /Show the physical layer/i,
+    });
+    fireEvent.click(show);
+    expect(
+      screen.getByRole("button", { name: "Physical / cabling" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("tells apart the CPU-tray service NICs from the compute NICs", () => {
@@ -257,6 +337,10 @@ describe("NodeInternalsView", () => {
       .closest("div")!;
     expect(within(caveats).getByText(/BlueField/)).toBeInTheDocument();
     expect(within(caveats).getByText(/PCIe switch count/)).toBeInTheDocument();
+    expect(
+      within(caveats).getByText(/Cage and engine assignment is this model's/),
+    ).toBeInTheDocument();
+    expect(within(caveats).getByText(/BasePOD dual-homes/)).toBeInTheDocument();
   });
 
   it("falls back to a mapped architecture rather than dead-ending", () => {

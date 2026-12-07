@@ -32,11 +32,31 @@ import {
   cpuAffinityForSocket,
   pairedAdapterForGpu,
   getNode,
+  physicalChainForGpu,
+  injectionBandwidthGBs,
+  NDR_LANE_RATE_GBS,
+  LANES_PER_ENGINE,
+  OSFP_LANES_PER_CAGE,
+  MPO_STRANDS_USED,
+  PCIE_X16_GBS,
+  PORT_RATE_GBS,
   type InternalEdgeKind,
   type InternalNode,
   type InternalNodeKind,
 } from "@/data/dgxInternals";
+
 import { getSystemDisplayName, type SystemType } from "@/data/hardwareSpecs";
+
+/** Both engines of one twin-port cage, in Gb/s. */
+const CAGE_RATE_GBS = OSFP_LANES_PER_CAGE * NDR_LANE_RATE_GBS;
+
+/** Selections that sit on a GPU's path out of the chassis. */
+const CHAIN_KINDS: InternalNodeKind[] = [
+  "gpu",
+  "hca",
+  "osfp-cage",
+  "fabric-port",
+];
 
 const LAYERS: Array<{ id: InternalEdgeKind; label: string; color: string }> = [
   { id: "nvlink", label: "NVLink", color: "#76b900" },
@@ -130,6 +150,26 @@ export const NodeInternalsView: React.FC = () => {
         (c): c is { edge: (typeof topology.edges)[0]; other: InternalNode } =>
           Boolean(c.other),
       );
+  }, [topology, selected]);
+
+  /**
+   * The physical chain behind the selection, resolved by membership rather
+   * than by kind: a cage and a rail port each belong to one chain, so asking
+   * "which chain contains this node" answers for the GPU, its adapter, its
+   * cage and its rail port alike. The two storage adapters on the CPU tray
+   * are on no chain, and fall out as `null` without a special case.
+   */
+  const chain = useMemo(() => {
+    if (!topology || !selected || !CHAIN_KINDS.includes(selected.kind)) {
+      return null;
+    }
+    for (const node of topology.nodes) {
+      if (node.kind !== "gpu") continue;
+      const candidate = physicalChainForGpu(topology, node.id);
+      if (!candidate) return null; // architecture without a cabling layer
+      if (candidate.nodes.some((n) => n.id === selected.id)) return candidate;
+    }
+    return null;
   }, [topology, selected]);
 
   if (!topology) {
@@ -271,6 +311,39 @@ export const NodeInternalsView: React.FC = () => {
         </p>
       )}
 
+      {/*
+        Rendered whatever the hit count is, unlike the BlueField note above:
+        "osfp", "transceiver" and "mpo" all match real components now, and
+        this pitfall is about the other end of the fiber, which is not in
+        this graph at all.
+      */}
+      {/osfp|transceiver|flat.?top|finned|mpo|cedar/i.test(query) && (
+        <p className="text-xs text-yellow-500" data-testid="cage-profile-note">
+          The OSFP cage on a {topology.displayName} is{" "}
+          <span className="font-semibold">flat-top</span>; the cage on a QM9700
+          switch is <span className="font-semibold">finned-top</span>. Same MPO
+          fiber, two transceiver variants - order the{" "}
+          <span className="font-mono">-FLT</span> part for the DGX end. A
+          finned-top module will not seat in a DGX cage.
+        </p>
+      )}
+
+      {query &&
+        !layers.includes("cabling") &&
+        hits.some(
+          (h) => h.kind === "osfp-cage" || h.kind === "fabric-port",
+        ) && (
+          <p className="text-xs text-gray-400">
+            Some matches are on the rear panel, which is hidden.{" "}
+            <button
+              onClick={() => setLayers((l) => [...l, "cabling"])}
+              className="text-nvidia-green hover:text-green-400 underline"
+            >
+              Show the physical layer
+            </button>
+          </p>
+        )}
+
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4 items-start">
         {/* Diagram + derived matrix */}
         <div className="space-y-4">
@@ -281,10 +354,18 @@ export const NodeInternalsView: React.FC = () => {
               selectedId={selectedId}
               onSelect={(n) => setSelectedId(n ? n.id : null)}
               visibleLayers={layers}
-              pathEdgeIds={trace?.hops
-                .map((h) => h.via?.id)
-                .filter((id): id is string => Boolean(id))}
-              pathNodeIds={trace?.hops.map((h) => h.node.id)}
+              pathEdgeIds={
+                trace
+                  ? trace.hops
+                      .map((h) => h.via?.id)
+                      .filter((id): id is string => Boolean(id))
+                  : chain?.edges.map((e) => e.id)
+              }
+              pathNodeIds={
+                trace
+                  ? trace.hops.map((h) => h.node.id)
+                  : chain?.nodes.map((n) => n.id)
+              }
             />
             <div className="border-t border-gray-800 px-3 py-2.5">
               <h4 className="text-[11px] font-semibold text-gray-300 mb-1.5">
@@ -314,6 +395,45 @@ export const NodeInternalsView: React.FC = () => {
                   the GPU tray at the other. These are not eight loose cards.
                   Each module serves one CPU socket, so the module split is also
                   the NUMA split.
+                </li>
+                <li>
+                  <span className="text-gray-300">
+                    Four cages, eight ports.
+                  </span>{" "}
+                  One OSFP cage takes {OSFP_LANES_PER_CAGE} electrical lanes of{" "}
+                  {NDR_LANE_RATE_GBS} Gb/s PAM4, {CAGE_RATE_GBS} Gb/s in total.
+                  A twin-port transceiver puts two independent optical engines
+                  in one module; each takes {LANES_PER_ENGINE} lanes ={" "}
+                  {PORT_RATE_GBS} Gb/s and terminates its own fiber. Each engine
+                  is its own InfiniBand port with its own LID and GUID, so the
+                  fabric sees eight {PORT_RATE_GBS}G ports on this node, not
+                  four {CAGE_RATE_GBS}G ones. Twin-port is packaging, not
+                  bandwidth sharing.
+                </li>
+                <li>
+                  <span className="text-gray-300">
+                    One fiber per rail, straight down the column.
+                  </span>{" "}
+                  Each engine terminates one MPO-12/APC ribbon,{" "}
+                  {MPO_STRANDS_USED} of its 12 strands lit ({LANES_PER_ENGINE}{" "}
+                  TX + {LANES_PER_ENGINE} RX), on the leaf that serves that
+                  rail. Column n is GPU n, adapter n and rail n, 1:1 the whole
+                  way. Which cage and which engine a given adapter uses is this
+                  model&apos;s assumption, not NVIDIA&apos;s - and the way the
+                  cage boundaries line up with the dashed PCIe brackets is a
+                  coincidence of two guesses, not a relationship.
+                </li>
+                <li>
+                  <span className="text-gray-300">Why Gen5 is the floor.</span>{" "}
+                  One {PORT_RATE_GBS} Gb/s port is {PORT_RATE_GBS / 8} GB/s.
+                  PCIe Gen5 x16 carries {PCIE_X16_GBS.Gen5} GB/s and clears it;
+                  Gen4 x16 carries {PCIE_X16_GBS.Gen4} GB/s and does not. All
+                  eight together are {(PORT_RATE_GBS * 8) / 1000} Tb/s ={" "}
+                  {injectionBandwidthGBs(topology.systemType)} GB/s per
+                  direction of injection bandwidth. NVLink&apos;s 900 GB/s is
+                  not comparable - it never leaves the chassis - and the two
+                  storage and in-band adapters in the CPU tray are not part of
+                  that figure either.
                 </li>
                 <li>
                   <span className="text-gray-300">
@@ -448,6 +568,10 @@ export const NodeInternalsView: React.FC = () => {
                 <span className="inline-block w-4 border-t-2 border-[#ffb020]" />
                 traced route
               </span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block w-4 border-t border-dashed border-[#58a6ff]" />
+                MPO fiber - rail port inferred
+              </span>
             </div>
           </div>
 
@@ -530,6 +654,38 @@ export const NodeInternalsView: React.FC = () => {
                       </div>
                     </>
                   )}
+                  {selected.lanes !== undefined && (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-gray-500">Lanes</dt>
+                      <dd className="text-gray-200 font-mono">
+                        {selected.lanes} x {selected.laneRateGbs} Gb/s
+                      </dd>
+                    </div>
+                  )}
+                  {selected.engineCount !== undefined && (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-gray-500">Optical engines</dt>
+                      <dd className="text-gray-200 font-mono">
+                        {selected.engineCount} x {PORT_RATE_GBS} Gb/s
+                      </dd>
+                    </div>
+                  )}
+                  {selected.cageProfile && (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-gray-500">Cage profile</dt>
+                      <dd className="text-gray-200 font-mono">
+                        {selected.cageProfile}
+                      </dd>
+                    </div>
+                  )}
+                  {selected.rail !== undefined && (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-gray-500">Rail</dt>
+                      <dd className="text-gray-200 font-mono">
+                        {selected.rail}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
                     <dt className="text-gray-500">Source</dt>
                     <dd
@@ -589,6 +745,55 @@ export const NodeInternalsView: React.FC = () => {
                     ))}
                   </ul>
                 </div>
+
+                {chain && (
+                  <div data-testid="physical-chain">
+                    <h4 className="text-xs font-semibold text-gray-300 mb-1.5 flex items-center gap-1.5">
+                      <Cable className="w-3.5 h-3.5" />
+                      Physical path off the node
+                    </h4>
+                    <ol className="space-y-1 text-[11px]">
+                      {chain.segments.map((seg) => (
+                        <li key={seg.edge.id} className="flex gap-2">
+                          <span
+                            className={
+                              seg.sourcing === "documented"
+                                ? "text-nvidia-green shrink-0"
+                                : "text-yellow-500 shrink-0"
+                            }
+                            title={`${seg.sourcing} by NVIDIA`}
+                          >
+                            {seg.sourcing === "documented"
+                              ? "\u2500"
+                              : "\u254C"}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="text-gray-300 font-mono">
+                              {seg.from.deviceName ?? seg.from.label}
+                            </span>
+                            <span className="text-gray-600"> &rarr; </span>
+                            <span className="text-gray-300 font-mono">
+                              {seg.to.deviceName ?? seg.to.label}
+                            </span>
+                            <span className="text-gray-500">
+                              {" "}
+                              &middot; {seg.label}
+                            </span>
+                            {seg.detail && (
+                              <span className="block text-gray-600">
+                                {seg.detail}
+                              </span>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <p className="text-[11px] text-gray-500 mt-1.5">
+                      Engine {chain.engine} of {chain.cage.label}, on Cedar-7
+                      module {chain.moduleIndex}, carrying rail {chain.rail}.
+                    </p>
+                  </div>
+                )}
 
                 {selected.kind === "gpu" && (
                   <div className="text-xs text-gray-500">

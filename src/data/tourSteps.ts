@@ -261,7 +261,7 @@ export const TOPOLOGY_TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="topology-diagram"]',
     title: "Inside the Chassis",
     description:
-      "A cut-away of one DGX node: CPU sockets at the top, the PCIe switch layer beneath them, and the GPU tray with its NVSwitches at the bottom. Click any component to inspect it.",
+      "A cut-away of one DGX node: CPU sockets at the top, the PCIe switch layer beneath them, and the GPU tray with its NVSwitches at the bottom. Below the chassis sits the rear panel - the four twin-port OSFP cages and the eight rail ports the fabric cabling lands on. Click any component to inspect it.",
     placement: "top",
   },
   {
@@ -275,7 +275,7 @@ export const TOPOLOGY_TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="topology-layers"]',
     title: "Interconnect Layers",
     description:
-      "Toggle NVLink, PCIe and the inter-socket link independently. Turning off NVLink is the quickest way to see the PCIe tree on its own.",
+      "Toggle NVLink, PCIe, the inter-socket link and the physical cabling independently. Turning off NVLink is the quickest way to see the PCIe tree on its own; turning off the physical layer hides the rear panel and leaves the chassis cut-away exactly as it was.",
     placement: "bottom",
   },
   {
