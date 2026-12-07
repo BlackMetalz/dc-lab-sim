@@ -10,7 +10,7 @@ import {
 } from "@/constants/buildConfig";
 
 /**
- * Replaces the account menu in builds where AUTH_ENABLED is false.
+ * Stands where the upstream build shows its account menu.
  *
  * This fork has no backend, so instead of a sign-in dialog the header explains
  * what this build is, credits the original project, and points bug reports at

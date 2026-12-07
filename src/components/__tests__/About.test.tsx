@@ -19,7 +19,6 @@ vi.mock("lucide-react", () => {
     Sparkles: mk("Sparkles"),
     Linkedin: mk("Linkedin"),
     Shield: mk("Shield"),
-    Lock: mk("Lock"),
     HelpCircle: mk("HelpCircle"),
     ChevronRight: mk("ChevronRight"),
   };

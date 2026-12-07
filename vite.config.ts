@@ -38,7 +38,6 @@ export default defineConfig({
             "@xterm/addon-fit",
             "@xterm/addon-web-links",
           ],
-          "vendor-amplify": ["aws-amplify", "@aws-amplify/ui-react"],
         },
       },
     },

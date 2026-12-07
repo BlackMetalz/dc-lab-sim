@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { TerminalDemo } from "./TerminalDemo";
-import { AUTH_ENABLED } from "@/constants/buildConfig";
 
 interface WelcomeScreenProps {
   onClose: () => void;
@@ -124,17 +123,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onClose }) => {
         <div className="flex items-center justify-center gap-1.5 px-4 sm:px-6 py-1 sm:py-2 flex-shrink-0">
           <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-gray-400" />
           <p className="text-xs sm:text-sm text-gray-400">
-            {AUTH_ENABLED ? (
-              <>
-                <span className="text-nvidia-green">Sign up</span> to save your
-                progress across devices
-              </>
-            ) : (
-              <>
-                <span className="text-nvidia-green">Community fork</span> — no
-                sign-in; progress is saved in this browser only
-              </>
-            )}
+            <span className="text-nvidia-green">Community fork</span> — no
+            sign-in; progress is saved in this browser only
           </p>
         </div>
 

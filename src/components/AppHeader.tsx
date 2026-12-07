@@ -13,12 +13,9 @@ import {
   X,
   MessageSquare,
 } from "lucide-react";
-import { UserMenu } from "./UserMenu";
 import { ForkNotice } from "./ForkNotice";
-import { AUTH_ENABLED } from "@/constants/buildConfig";
 import { FeedbackModal } from "./FeedbackModal";
 import type { ClusterConfig } from "../types/hardware";
-import type { SyncStatus } from "../hooks/useCloudSync";
 
 export type View =
   | "simulator"
@@ -39,9 +36,6 @@ interface AppHeaderProps {
   onStartTour: () => void;
   dueReviewCount: number;
   onReviewClick: () => void;
-  isLoggedIn: boolean;
-  syncStatus: SyncStatus;
-  userEmail?: string;
   smallScreenDismissed: boolean;
   onDismissSmallScreen: () => void;
   sidebarOpen: boolean;
@@ -58,15 +52,11 @@ export function AppHeader({
   onStartTour,
   dueReviewCount,
   onReviewClick,
-  isLoggedIn,
-  syncStatus,
-  userEmail,
   smallScreenDismissed,
   onDismissSmallScreen,
   sidebarOpen,
 }: AppHeaderProps) {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [triggerSignIn, setTriggerSignIn] = useState(false);
 
   return (
     <>
@@ -169,17 +159,7 @@ export function AppHeader({
                     <span>Feedback</span>
                   </button>
                   <div data-tour="user-menu">
-                    {AUTH_ENABLED ? (
-                      <UserMenu
-                        isLoggedIn={isLoggedIn}
-                        syncStatus={syncStatus}
-                        userEmail={userEmail}
-                        openSignIn={triggerSignIn}
-                        onSignInOpened={() => setTriggerSignIn(false)}
-                      />
-                    ) : (
-                      <ForkNotice />
-                    )}
+                    <ForkNotice />
                   </div>
                 </div>
 
@@ -336,8 +316,6 @@ export function AppHeader({
       <FeedbackModal
         isOpen={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
-        isLoggedIn={isLoggedIn}
-        onSignInClick={() => setTriggerSignIn(true)}
       />
     </>
   );

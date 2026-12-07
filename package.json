@@ -36,11 +36,9 @@
     ]
   },
   "dependencies": {
-    "@aws-amplify/ui-react": "^6.15.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
-    "aws-amplify": "^6.16.2",
     "clsx": "^2.1.1",
     "d3": "^7.8.5",
     "immer": "^11.1.4",
@@ -56,8 +54,6 @@
     "fast-xml-parser": "^5.12.0"
   },
   "devDependencies": {
-    "@aws-amplify/backend": "^1.21.0",
-    "@aws-amplify/backend-cli": "^1.8.2",
     "@playwright/test": "^1.58.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^14.3.1",

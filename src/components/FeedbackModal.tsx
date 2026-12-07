@@ -1,80 +1,19 @@
-import { useState, useEffect, useRef } from "react";
-import { X, MessageSquare, Send, Loader2 } from "lucide-react";
-import { generateClient } from "aws-amplify/data";
-import type { Schema } from "../../amplify/data/resource";
+import { useRef } from "react";
+import { X, MessageSquare, ExternalLink } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import { AUTH_ENABLED, FORK_ISSUES_URL } from "@/constants/buildConfig";
-
-const client = generateClient<Schema>();
-
-type Category = "general" | "bug" | "success";
-
-const CATEGORIES: { value: Category; label: string }[] = [
-  { value: "general", label: "General Feedback" },
-  { value: "bug", label: "Bug Report" },
-  { value: "success", label: "Success Story" },
-];
-
-const PLACEHOLDERS: Record<Category, string> = {
-  general: "What could we do better?",
-  bug: "Describe what happened and what you expected",
-  success: "Did this help you pass the NCP-AII? We'd love to hear about it!",
-};
+import { FORK_ISSUES_URL } from "@/constants/buildConfig";
 
 interface FeedbackModalProps {
   isOpen: boolean;
   onClose: () => void;
-  isLoggedIn: boolean;
-  onSignInClick?: () => void;
 }
 
-export function FeedbackModal({
-  isOpen,
-  onClose,
-  isLoggedIn,
-  onSignInClick,
-}: FeedbackModalProps) {
-  const [category, setCategory] = useState<Category>("general");
-  const [message, setMessage] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState("");
+export function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
 
   useFocusTrap(modalRef, { isActive: isOpen, onEscape: onClose });
 
-  // Reset form state when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setCategory("general");
-      setMessage("");
-      setSubmitted(false);
-      setError("");
-    }
-  }, [isOpen]);
-
   if (!isOpen) return null;
-
-  const handleSubmit = async () => {
-    if (!message.trim() || submitting) return;
-    setSubmitting(true);
-    setError("");
-    try {
-      await client.models.Feedback.create({
-        category,
-        message: message.trim(),
-      });
-      setSubmitted(true);
-      setTimeout(() => {
-        onClose();
-      }, 1500);
-    } catch (err) {
-      console.error("Failed to submit feedback:", err);
-      setError("Something went wrong — please try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   return (
     <div
@@ -105,100 +44,26 @@ export function FeedbackModal({
         </div>
 
         <div className="p-5 space-y-4">
-          {/* Auth gate */}
-          {!isLoggedIn && !AUTH_ENABLED && (
-            <div
-              className="bg-gray-800 border border-gray-600 rounded-lg p-3 text-sm text-gray-300"
-              data-testid="feedback-fork-notice"
-            >
-              <p>
-                This fork has no backend, so the feedback form is disabled. Open
-                an issue on{" "}
-                <a
-                  href={FORK_ISSUES_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-nvidia-green hover:text-green-400 underline"
-                >
-                  this fork&apos;s tracker
-                </a>{" "}
-                instead — upstream cannot fix what only exists here.
-              </p>
-            </div>
-          )}
-
-          {!isLoggedIn && AUTH_ENABLED && (
-            <div className="bg-gray-800 border border-gray-600 rounded-lg p-3 text-sm text-gray-300">
-              <p>
-                Please sign in to submit feedback — accounts help us prevent
-                spam and follow up if needed.
-              </p>
-              <button
-                onClick={() => {
-                  onClose();
-                  onSignInClick?.();
-                }}
-                className="mt-2 px-3 py-1.5 bg-nvidia-green text-black rounded-lg text-sm font-medium hover:bg-nvidia-darkgreen transition-colors"
-              >
-                Sign In
-              </button>
-            </div>
-          )}
-
-          {/* Category pills */}
-          <div className="flex gap-2 flex-wrap">
-            {CATEGORIES.map(({ value, label }) => (
-              <button
-                key={value}
-                onClick={() => setCategory(value)}
-                disabled={!isLoggedIn}
-                className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                  category === value
-                    ? "bg-nvidia-green text-black"
-                    : "bg-gray-800 text-gray-300 hover:bg-gray-700"
-                } ${!isLoggedIn ? "opacity-50 cursor-not-allowed" : ""}`}
-              >
-                {label}
-              </button>
-            ))}
+          <div
+            className="bg-gray-800 border border-gray-600 rounded-lg p-3 text-sm text-gray-300"
+            data-testid="feedback-fork-notice"
+          >
+            <p>
+              This fork has no backend, so there is no in-app feedback form.
+              Open an issue on this fork&apos;s tracker instead — upstream
+              cannot fix what only exists here.
+            </p>
           </div>
 
-          {/* Textarea */}
-          <textarea
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder={PLACEHOLDERS[category]}
-            disabled={!isLoggedIn}
-            rows={4}
-            maxLength={2000}
-            className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-nvidia-green resize-none disabled:opacity-50 disabled:cursor-not-allowed"
-          />
-
-          {/* Error message */}
-          {error && (
-            <div className="text-center text-red-400 text-sm">{error}</div>
-          )}
-
-          {/* Submit / Success */}
-          {submitted ? (
-            <div className="text-center text-nvidia-green text-sm font-medium py-2">
-              Thank you for your feedback!
-            </div>
-          ) : (
-            <button
-              onClick={handleSubmit}
-              disabled={!message.trim() || submitting || !isLoggedIn}
-              aria-label="Submit feedback"
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-nvidia-green text-black rounded-lg font-medium text-sm hover:bg-nvidia-darkgreen transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-              {submitting ? "Submitting..." : "Submit"}
-            </button>
-          )}
+          <a
+            href={FORK_ISSUES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-nvidia-green text-black rounded-lg font-medium text-sm hover:bg-nvidia-darkgreen transition-colors"
+          >
+            <ExternalLink className="w-4 h-4" />
+            Open an issue
+          </a>
         </div>
       </div>
     </div>

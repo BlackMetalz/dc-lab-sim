@@ -46,8 +46,6 @@ import { NarrativeResolution } from "./components/NarrativeResolution";
 import { SpacedReviewDrill } from "./components/SpacedReviewDrill";
 import { TierUnlockNotificationContainer } from "./components/TierUnlockNotification";
 import { FaultToastContainer } from "./components/FaultToast";
-import { SyncToast } from "./components/SyncToast";
-import { AuthToast } from "./components/AuthToast";
 import { WhichToolQuiz } from "./components/WhichToolQuiz";
 import { ToolMasteryQuiz } from "./components/ToolMasteryQuiz";
 import { XIDDrillQuiz } from "./components/XIDDrillQuiz";
@@ -59,9 +57,6 @@ import { initializeScenario } from "./utils/scenarioLoader";
 import { AppHeader, type View } from "./components/AppHeader";
 import { SpotlightTour } from "./components/SpotlightTour";
 import { TOUR_STEPS, type TourId } from "./data/tourSteps";
-import { useCloudSync } from "./hooks/useCloudSync";
-import { getCurrentUser } from "aws-amplify/auth";
-import { Hub } from "aws-amplify/utils";
 
 const ViewFallback = () => (
   <div className="flex-1 flex items-center justify-center text-gray-500">
@@ -83,22 +78,6 @@ function App() {
   const [activeTour, setActiveTour] = useState<TourId | null>(null);
   const [smallScreenDismissed, setSmallScreenDismissed] = useState(false);
   const [showAbortConfirm, setShowAbortConfirm] = useState(false);
-
-  const { syncStatus, isLoggedIn, manualRetry } = useCloudSync();
-  const [userEmail, setUserEmail] = useState<string>();
-
-  useEffect(() => {
-    const fetchEmail = async () => {
-      try {
-        const user = await getCurrentUser();
-        setUserEmail(user.signInDetails?.loginId);
-      } catch {
-        setUserEmail(undefined);
-      }
-    };
-    fetchEmail();
-    return Hub.listen("auth", () => fetchEmail());
-  }, []);
 
   // Get due reviews count from learning progress store
   const dueReviews = useLearningProgressStore((state) => state.getDueReviews());
@@ -330,9 +309,6 @@ function App() {
             onStartTour={handleStartTour}
             dueReviewCount={dueReviewCount}
             onReviewClick={() => setShowSpacedReviewDrill(true)}
-            isLoggedIn={isLoggedIn}
-            syncStatus={syncStatus}
-            userEmail={userEmail}
             smallScreenDismissed={smallScreenDismissed}
             onDismissSmallScreen={() => setSmallScreenDismissed(true)}
             sidebarOpen={
@@ -569,12 +545,6 @@ function App() {
 
       {/* Fault Injection Toast Notifications */}
       <FaultToastContainer />
-
-      {/* Cloud Sync Toast Notifications */}
-      <SyncToast onRetry={manualRetry} />
-
-      {/* Auth Toast Notifications */}
-      <AuthToast />
 
       {/* Abort Mission Confirm Modal */}
       <ConfirmModal
