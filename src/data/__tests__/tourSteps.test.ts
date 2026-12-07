@@ -47,8 +47,8 @@ describe("tourSteps", () => {
     validateSteps(DOCS_TOUR_STEPS);
   });
 
-  it("EXAMS_TOUR_STEPS has 4 steps with valid structure", () => {
-    expect(EXAMS_TOUR_STEPS).toHaveLength(4);
+  it("EXAMS_TOUR_STEPS has 5 steps with valid structure", () => {
+    expect(EXAMS_TOUR_STEPS).toHaveLength(5);
     validateSteps(EXAMS_TOUR_STEPS);
   });
 

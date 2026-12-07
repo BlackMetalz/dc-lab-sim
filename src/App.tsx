@@ -16,11 +16,6 @@ const LabWorkspace = lazy(() =>
     default: m.LabWorkspace,
   })),
 );
-const ExamWorkspace = lazy(() =>
-  import("./components/ExamWorkspace").then((m) => ({
-    default: m.ExamWorkspace,
-  })),
-);
 const Documentation = lazy(() =>
   import("./components/Documentation").then((m) => ({
     default: m.Documentation,
@@ -48,13 +43,11 @@ import { ConfirmModal } from "./components/ConfirmModal";
 import { MissionBriefing } from "./components/MissionBriefing";
 import { MissionModeBar } from "./components/MissionModeBar";
 import { NarrativeResolution } from "./components/NarrativeResolution";
-import { StudyDashboard } from "./components/StudyDashboard";
 import { SpacedReviewDrill } from "./components/SpacedReviewDrill";
 import { TierUnlockNotificationContainer } from "./components/TierUnlockNotification";
 import { FaultToastContainer } from "./components/FaultToast";
 import { SyncToast } from "./components/SyncToast";
 import { AuthToast } from "./components/AuthToast";
-import { ExamGauntlet } from "./components/ExamGauntlet";
 import { WhichToolQuiz } from "./components/WhichToolQuiz";
 import { ToolMasteryQuiz } from "./components/ToolMasteryQuiz";
 import { XIDDrillQuiz } from "./components/XIDDrillQuiz";
@@ -79,18 +72,14 @@ const ViewFallback = () => (
 function App() {
   const [currentView, setCurrentView] = useState<View>("simulator");
   const [showLabWorkspace, setShowLabWorkspace] = useState(false);
-  const [showExamWorkspace, setShowExamWorkspace] = useState(false);
   const [showWelcome, setShowWelcome] = useState(
     () => localStorage.getItem("ncp-aii-welcome-dismissed") !== "true",
   );
-  const [showStudyDashboard, setShowStudyDashboard] = useState(false);
   const [showSpacedReviewDrill, setShowSpacedReviewDrill] = useState(false);
-  const [showExamGauntlet, setShowExamGauntlet] = useState(false);
   const [activeToolQuiz, setActiveToolQuiz] = useState<string | null>(null);
   const [activeMasteryQuiz, setActiveMasteryQuiz] = useState<string | null>(
     null,
   );
-  const [examMode, setExamMode] = useState<string | undefined>(undefined);
   const [activeTour, setActiveTour] = useState<TourId | null>(null);
   const [smallScreenDismissed, setSmallScreenDismissed] = useState(false);
   const [showAbortConfirm, setShowAbortConfirm] = useState(false);
@@ -264,12 +253,6 @@ function App() {
     [startIncident],
   );
 
-  const handleBeginExam = (mode?: string) => {
-    setExamMode(mode);
-    setCurrentView("simulator");
-    setShowExamWorkspace(true);
-  };
-
   const handleOpenToolQuiz = (familyId: string) => {
     setActiveToolQuiz(familyId);
   };
@@ -379,8 +362,6 @@ function App() {
 
               {currentView === "exams" && (
                 <ExamsView
-                  onBeginExam={handleBeginExam}
-                  onOpenExamGauntlet={() => setShowExamGauntlet(true)}
                   onOpenToolQuiz={handleOpenToolQuiz}
                   onOpenMasteryQuiz={handleOpenMasteryQuiz}
                 />
@@ -467,19 +448,6 @@ function App() {
         />
       )}
 
-      {/* Exam Workspace Overlay */}
-      <Suspense fallback={null}>
-        {showExamWorkspace && (
-          <ExamWorkspace
-            mode={examMode}
-            onClose={() => {
-              setShowExamWorkspace(false);
-              setExamMode(undefined);
-            }}
-          />
-        )}
-      </Suspense>
-
       {/* Incident Workspace Overlay */}
       {incidentState === "active" && (
         <Suspense fallback={null}>
@@ -541,23 +509,6 @@ function App() {
         />
       )}
 
-      {/* Study Dashboard Modal */}
-      {showStudyDashboard && (
-        <div className="fixed inset-0 z-50 bg-black bg-opacity-70 flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-auto">
-            <StudyDashboard
-              onClose={() => setShowStudyDashboard(false)}
-              onStartExam={(mode) => {
-                setShowStudyDashboard(false);
-                if (mode === "full-practice" || mode === "quick-quiz") {
-                  setShowExamWorkspace(true);
-                }
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       {/* Spaced Review Drill Modal */}
       {showSpacedReviewDrill && (
         <div className="fixed inset-0 z-50 bg-black bg-opacity-70 flex items-center justify-center p-4">
@@ -566,11 +517,6 @@ function App() {
             onSnooze={() => setShowSpacedReviewDrill(false)}
           />
         </div>
-      )}
-
-      {/* Exam Gauntlet Modal */}
-      {showExamGauntlet && (
-        <ExamGauntlet onExit={() => setShowExamGauntlet(false)} />
       )}
 
       {/* Tool Quiz Modal */}

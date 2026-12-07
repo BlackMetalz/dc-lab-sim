@@ -189,10 +189,10 @@ export const EXAMS_TOUR_STEPS: TourStep[] = [
     placement: "bottom",
   },
   {
-    selector: '[data-tour="exam-modes"]',
-    title: "Exam Modes",
+    selector: '[data-tour="exam-registration"]',
+    title: "The Real Exam",
     description:
-      "Five practice formats: Full Practice, Quick Quiz, Gauntlet, Weak Area, and Review Mistakes.",
+      "NVIDIA sets the format, the price and the registration. This card links straight to their exam page.",
     placement: "top",
   },
   {
@@ -204,9 +204,16 @@ export const EXAMS_TOUR_STEPS: TourStep[] = [
   },
   {
     selector: '[data-tour="exam-history"]',
-    title: "History & Performance",
+    title: "Quiz History",
     description:
-      "Track your exam scores over time and see which domains need more practice.",
+      "Track your quiz scores over time to see which command families need more practice.",
+    placement: "top",
+  },
+  {
+    selector: '[data-tour="exam-guide"]',
+    title: "Exam Guide",
+    description:
+      "The NCP-AII blueprint domain by domain: objectives, weighting, the commands each one leans on, and the official NVIDIA resources.",
     placement: "top",
   },
 ];

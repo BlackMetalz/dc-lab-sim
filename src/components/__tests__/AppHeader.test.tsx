@@ -88,7 +88,7 @@ describe("AppHeader", () => {
     render(<AppHeader {...defaultProps} />);
     expect(screen.getByText("Simulator")).toBeInTheDocument();
     expect(screen.getByText("Topology")).toBeInTheDocument();
-    expect(screen.getByText("Exams")).toBeInTheDocument();
+    expect(screen.getByText("Certification")).toBeInTheDocument();
     expect(screen.getByText("About")).toBeInTheDocument();
   });
 

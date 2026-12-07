@@ -289,7 +289,7 @@ export function AppHeader({
                 }`}
               >
                 <GraduationCap className="w-4 h-4" />
-                <span className="font-medium">Exams</span>
+                <span className="font-medium">Certification</span>
               </button>
               <button
                 role="tab"

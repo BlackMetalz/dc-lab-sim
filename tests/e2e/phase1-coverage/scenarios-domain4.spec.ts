@@ -350,33 +350,4 @@ test.describe("Domain 4 Lab Scenarios", () => {
       });
     });
   });
-
-  test.describe("Practice Exam Access", () => {
-    test("should show practice exam card", async ({ page }) => {
-      const helper = await createHelper(page);
-
-      await helper.navigateToLabs();
-
-      // Practice exam card should be visible
-      await expect(
-        page.locator('[data-testid="practice-exam-card"]'),
-      ).toBeVisible();
-    });
-
-    test("should be able to start practice exam", async ({ page }) => {
-      const helper = await createHelper(page);
-
-      await helper.navigateToLabs();
-
-      // Click begin practice exam
-      await page.locator('button:has-text("Begin Practice Exam")').click();
-
-      // Exam workspace should appear (different from lab workspace)
-      await expect(
-        page
-          .locator('[data-testid="lab-workspace"]')
-          .or(page.locator("text=Exam").first()),
-      ).toBeVisible({ timeout: 10000 });
-    });
-  });
 });

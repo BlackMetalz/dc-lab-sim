@@ -63,8 +63,6 @@ import { ExamsView } from "../ExamsView";
 
 function defaultProps() {
   return {
-    onBeginExam: vi.fn(),
-    onOpenExamGauntlet: vi.fn(),
     onOpenToolQuiz: vi.fn(),
     onOpenMasteryQuiz: vi.fn(),
   };
@@ -81,32 +79,32 @@ describe("ExamsView", () => {
     expect(container.firstChild).toBeTruthy();
   });
 
-  it("renders all 4 sections: hero, exam modes, tool quizzes, history+domains", () => {
+  it("renders all 4 sections: hero, the real exam, tool quizzes, history", () => {
     const props = defaultProps();
     render(<ExamsView {...props} />);
     expect(screen.getByTestId("exam-readiness-hero")).toBeInTheDocument();
-    expect(screen.getByText("Exam Modes")).toBeInTheDocument();
+    expect(screen.getByText("The Real Exam")).toBeInTheDocument();
     expect(screen.getByText("Tool Mastery Quizzes")).toBeInTheDocument();
     expect(screen.getByTestId("recent-exam-history")).toBeInTheDocument();
-    expect(screen.getByTestId("domain-performance-grid")).toBeInTheDocument();
   });
 
-  it("renders 5 exam mode cards", () => {
+  it("links to NVIDIA's exam page instead of simulating exam modes", () => {
     const props = defaultProps();
     render(<ExamsView {...props} />);
-    expect(
-      screen.getByTestId("exam-mode-card-full-practice"),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("exam-mode-card-quick-quiz")).toBeInTheDocument();
-    expect(
-      screen.getByTestId("exam-mode-card-exam-gauntlet"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("exam-mode-card-weak-area-focus"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("exam-mode-card-review-mistakes"),
-    ).toBeInTheDocument();
+    const link = screen.getByTestId("nvidia-exam-link");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.nvidia.com/en-us/learn/certification/ai-infrastructure-professional/#exam",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByText("Exam Modes")).not.toBeInTheDocument();
+  });
+
+  it("mounts the exam guide below the quizzes", () => {
+    const props = defaultProps();
+    render(<ExamsView {...props} />);
+    expect(screen.getByText(/NCP-AII Exam Guide/i)).toBeInTheDocument();
   });
 
   it("renders 6 tool quiz cards", () => {
@@ -130,24 +128,6 @@ describe("ExamsView", () => {
     expect(
       screen.getByTestId("tool-quiz-card-diagnostics"),
     ).toBeInTheDocument();
-  });
-
-  it("calls onBeginExam with mode when exam card launched", () => {
-    const props = defaultProps();
-    render(<ExamsView {...props} />);
-    const card = screen.getByTestId("exam-mode-card-full-practice");
-    const btn = card.querySelector("button")!;
-    fireEvent.click(btn);
-    expect(props.onBeginExam).toHaveBeenCalledWith("full-practice");
-  });
-
-  it("calls onOpenExamGauntlet when gauntlet card launched", () => {
-    const props = defaultProps();
-    render(<ExamsView {...props} />);
-    const card = screen.getByTestId("exam-mode-card-exam-gauntlet");
-    const btn = card.querySelector("button")!;
-    fireEvent.click(btn);
-    expect(props.onOpenExamGauntlet).toHaveBeenCalledTimes(1);
   });
 
   it("calls onOpenToolQuiz with familyId when tool quiz card clicked", () => {
