@@ -21,7 +21,7 @@
  * https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html
  */
 
-import type { SystemType } from "./hardwareSpecs";
+import { getHardwareSpecs, type SystemType } from "./hardwareSpecs";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -35,12 +35,15 @@ export type InternalNodeKind =
   | "hca"
   | "dpu"
   | "nvme"
-  | "bmc";
+  | "bmc"
+  | "osfp-cage" // rear-panel twin-port OSFP receptacle
+  | "fabric-port"; // this node's port on one rail, where the fiber lands
 
 export type InternalEdgeKind =
   | "nvlink" // GPU <-> NVSwitch
   | "pcie" // anything <-> PCIe switch / root port
-  | "upi"; // CPU socket <-> CPU socket
+  | "upi" // CPU socket <-> CPU socket
+  | "cabling"; // adapter ASIC -> OSFP cage, and cage -> rail
 
 /** What a network adapter is wired up to do in this chassis. */
 export type AdapterRole = "compute-fabric" | "storage" | "management";
@@ -52,7 +55,14 @@ export interface InternalNode {
   kind: InternalNodeKind;
   label: string;
   /** Rendering/grouping hint: which physical area of the chassis this sits in. */
-  zone: "cpu-tray" | "gpu-tray" | "network-module" | "storage" | "motherboard";
+  zone:
+    | "cpu-tray"
+    | "gpu-tray"
+    | "network-module"
+    | "storage"
+    | "motherboard"
+    | "rear-panel"
+    | "off-chassis";
   /** NUMA node / CPU socket this device is affine to, where that is meaningful. */
   numaNode?: number;
   /** PCI BDF, where the device has one. */
@@ -69,6 +79,26 @@ export interface InternalNode {
    * membership alone cannot identify the pair.
    */
   pairedAdapterId?: string;
+  /** For an OSFP cage: electrical lanes into the cage. Eight on an NDR cage. */
+  lanes?: number;
+  /** For an OSFP cage: the rate of one of those lanes, in Gb/s. */
+  laneRateGbs?: number;
+  /**
+   * For an OSFP cage: how many independent optical engines the twin-port
+   * module splits those lanes into. Two, each its own InfiniBand port with its
+   * own LID and GUID -- this is packaging, not bandwidth sharing.
+   */
+  engineCount?: number;
+  /**
+   * For an OSFP cage: flat-top on a DGX, finned-top on a QM9700 switch. Same
+   * fiber, two transceiver variants, and a finned-top module will not seat in
+   * a DGX cage.
+   */
+  cageProfile?: "flat-top" | "finned-top";
+  /** For a fabric port: which rail of the compute fabric it joins. */
+  rail?: number;
+  /** Extra search terms, for parts the label does not spell out. */
+  aliases?: string[];
   sourcing: Sourcing;
   /** Why this entry is here, surfaced in the UI as a callout. */
   note?: string;
@@ -85,6 +115,20 @@ export interface InternalEdge {
   linkCount?: number;
   /** For PCIe edges: generation and width, e.g. "Gen5 x16". */
   pcieLink?: string;
+  /** For cabling edges: which optical engine of the twin-port cage. */
+  engine?: 0 | 1;
+  /** For cabling edges: lanes carried, four per engine. */
+  lanes?: number;
+  /**
+   * For cabling edges: line rate in Gb/s. Deliberately a different field from
+   * `bandwidthGBs` (GB/s) rather than a converted value: a 400 Gb/s port and
+   * NVLink's 900 GB/s differ by a factor of eight in units alone, and
+   * collapsing them into one number is exactly the mistake this layer exists
+   * to prevent. The unit is in each field's name.
+   */
+  rateGbs?: number;
+  /** For cabling edges: what the signal travels over. */
+  media?: string;
   sourcing: Sourcing;
 }
 
@@ -202,6 +246,50 @@ const H100_SERVICE_ADAPTERS: ReadonlyArray<{
 
 const hex = (bus: number): string =>
   `0000:${bus.toString(16).padStart(2, "0")}:00.0`;
+
+// ---------------------------------------------------------------------------
+// Physical layer constants
+// ---------------------------------------------------------------------------
+
+/**
+ * One NDR electrical lane, PAM4 signalling. Every rate below is derived from
+ * this rather than written out, so there is one place the physical layer is
+ * described and the teaching copy cannot drift from the model.
+ */
+export const NDR_LANE_RATE_GBS = 100;
+
+/** Lanes one optical engine takes: 4 x 100 = 400 Gb/s = one InfiniBand port. */
+export const LANES_PER_ENGINE = 4;
+
+/** Electrical lanes into one twin-port OSFP cage: two engines' worth. */
+export const OSFP_LANES_PER_CAGE = LANES_PER_ENGINE * 2;
+
+/** Strands of the MPO-12 ribbon actually lit: 4 TX + 4 RX, 4 spare. */
+export const MPO_STRANDS_USED = 8;
+
+/** Compute adapters sharing one twin-port cage, one per optical engine. */
+export const ADAPTERS_PER_CAGE = 2;
+
+/**
+ * PCIe x16 bandwidth per direction, in GB/s. A 400 Gb/s port needs 50 GB/s,
+ * so Gen5 carries one and Gen4 cannot -- which is why the compute adapters
+ * sit behind Gen5 switches.
+ */
+export const PCIE_X16_GBS = { Gen4: 32, Gen5: 64 } as const;
+
+/** One InfiniBand port's line rate in Gb/s, derived from the lane rate. */
+export const PORT_RATE_GBS = LANES_PER_ENGINE * NDR_LANE_RATE_GBS;
+
+/**
+ * Total injection bandwidth per direction in GB/s: every compute adapter's
+ * share of the fabric added up. Read from `hardwareSpecs` rather than restated
+ * so the two cannot disagree. For a DGX H100 this is 8 x 50 = 400 GB/s, the
+ * other side of the "3.2 Tb/s" figure in the datasheet.
+ */
+export function injectionBandwidthGBs(systemType: SystemType): number {
+  const { network } = getHardwareSpecs(systemType);
+  return network.hcaCount * network.interNodeBandwidthGBs;
+}
 
 /**
  * Socket affinity from PCI bus number. On a two-socket Xeon platform buses
@@ -417,6 +505,89 @@ function buildDgxH100(): DGXInternalTopology {
     sourcing: "inferred",
   });
 
+  // --- Rear panel: OSFP cages and the handoff to each rail ---------------
+  //
+  // Four twin-port OSFP cages on the back of the chassis. Each takes eight
+  // 100 Gb/s PAM4 lanes (800 Gb/s) and a twin-port transceiver splits them
+  // into two independent 400 Gb/s optical engines, each with its own LID and
+  // GUID. The fabric sees eight 400G ports on this node, not four 800G ones.
+  //
+  // Which adapter lands in which cage, and which engine carries which rail,
+  // is NOT published. The model assumes adapter i -> cage floor(i/2),
+  // engine i mod 2: the simplest assumption, and the one that makes the
+  // 8 adapters / 4 cages / 2 modules nesting legible. Every edge and every
+  // fabric port below is marked inferred because of it. Note that this makes
+  // each cage serve the same two columns as one PCIe switch -- an artifact of
+  // two independent guesses, not a documented relationship.
+  const cageCount = Math.ceil(H100_GPU_NIC_PAIRS.length / ADAPTERS_PER_CAGE);
+  for (let k = 0; k < cageCount; k++) {
+    const moduleIndex = Math.floor(k / 2);
+    nodes.push({
+      id: `osfp${k}`,
+      kind: "osfp-cage",
+      label: `OSFP cage ${k} - twin-port`,
+      zone: "rear-panel",
+      numaNode: moduleIndex,
+      lanes: OSFP_LANES_PER_CAGE,
+      laneRateGbs: NDR_LANE_RATE_GBS,
+      engineCount: 2,
+      cageProfile: "flat-top",
+      aliases: [
+        "cedar",
+        "cedar-7",
+        "twin-port",
+        "transceiver",
+        "osfp",
+        "mpo",
+        "800g",
+      ],
+      sourcing: "documented",
+      note: `${OSFP_LANES_PER_CAGE} electrical lanes of ${NDR_LANE_RATE_GBS} Gb/s PAM4 arrive here, ${OSFP_LANES_PER_CAGE * NDR_LANE_RATE_GBS} Gb/s in total. A twin-port transceiver splits them into two optical engines of ${LANES_PER_ENGINE} lanes each, ${PORT_RATE_GBS} Gb/s per engine, and each engine is a separate InfiniBand port with its own LID and GUID. Twin-port is packaging, not bandwidth sharing. The cage on a DGX is flat-top; the cage on a QM9700 switch is finned-top, so order the -FLT transceiver variant for this end.`,
+    });
+  }
+
+  for (const pair of H100_GPU_NIC_PAIRS) {
+    const i = pair.gpu;
+    const cage = `osfp${Math.floor(i / ADAPTERS_PER_CAGE)}`;
+    const engine = (i % ADAPTERS_PER_CAGE) as 0 | 1;
+
+    nodes.push({
+      id: `rail${i}`,
+      kind: "fabric-port",
+      label: `Rail ${i} - NDR ${PORT_RATE_GBS} to the rail-${i} leaf`,
+      zone: "off-chassis",
+      rail: i,
+      sourcing: "inferred",
+      note: `Rail optimisation is documented as the design: adapter ${pair.device} on every node lands on the leaf that serves rail ${i}, so a GPU ${i} all-reduce never leaves its rail. Which physical leaf port it lands on is not published. On a DGX SuperPOD all eight links go to eight separate leaves; on a BasePOD they are dual-homed four and four to two QM9700s, so rails share a leaf. The eight links are identical either way -- what differs is on the far side of the fiber.`,
+    });
+
+    // ASIC -> cage: four electrical lanes across the Cedar-7 board.
+    pushEdge({
+      id: `cable-${pair.device}-${cage}`,
+      kind: "cabling",
+      from: `hca-${pair.device}`,
+      to: cage,
+      engine,
+      lanes: LANES_PER_ENGINE,
+      rateGbs: PORT_RATE_GBS,
+      media: `${LANES_PER_ENGINE} electrical lanes across Cedar-7 module ${pair.module}`,
+      sourcing: "inferred",
+    });
+
+    // Cage -> rail: one MPO-12 ribbon out of one optical engine.
+    pushEdge({
+      id: `fiber-${cage}-e${engine}`,
+      kind: "cabling",
+      from: cage,
+      to: `rail${i}`,
+      engine,
+      lanes: LANES_PER_ENGINE,
+      rateGbs: PORT_RATE_GBS,
+      media: `MPO-12/APC - ${MPO_STRANDS_USED} of 12 strands used: ${LANES_PER_ENGINE} TX + ${LANES_PER_ENGINE} RX`,
+      sourcing: "inferred",
+    });
+  }
+
   return {
     systemType: "DGX-H100",
     displayName: "NVIDIA DGX H100",
@@ -429,6 +600,10 @@ function buildDgxH100(): DGXInternalTopology {
       "NVIDIA does not publish the PCIe switch count or layout. The four-switch arrangement here is inferred from PCI bus numbering and is marked as such on every affected node and edge.",
       "GPU PCI addresses are inferred from the documented addresses of their paired adapters.",
       "Connection codes follow the definitions in the `nvidia-smi topo -m` legend. GPU-to-GPU (NV18), GPU-to-paired-adapter (PXB) and cross-socket (SYS) are confident; the code for a cross-switch, same-socket pair should be checked against real hardware output before it is relied on.",
+      "Cage and engine assignment is this model's, not NVIDIA's. The four twin-port OSFP cages and the two four-ASIC Cedar-7 modules are documented; which adapter lands in which cage, and which engine carries which rail, is not. Adapter i is drawn on cage floor(i/2), engine i mod 2. One consequence: each cage ends up serving the same two columns as one PCIe switch, so the cage boundary lines up with the dashed PCIe bracket. That alignment is an artifact of two independent guesses -- a PCIe domain and an OSFP cage are unrelated groupings.",
+      "Rail n of this node is drawn landing on the leaf that serves rail n. Rail optimisation is documented as the design; the physical leaf port is not. The cluster-level model marks the same link inferred for the same reason.",
+      "A DGX SuperPOD gives all eight links to eight separate leaves, which is true rail alignment. A BasePOD dual-homes them, four to each of two QM9700s, so rails share a leaf. The eight links out of the chassis are identical either way; what differs is on the far side of the fiber, and this diagram stops at the chassis.",
+      "The transceiver itself is not modelled as a component. The cage on a DGX H100 is flat-top and the cage on a QM9700 is finned-top (order the -FLT variant for the DGX end), but nothing inside this chassis distinguishes the two -- the mismatch only shows up when the module will not seat.",
     ],
   };
 }
@@ -521,6 +696,13 @@ export interface TopologyPath {
  * Whether a component can forward traffic on behalf of others. Only switching
  * fabric can: GPUs, adapters, drives and the BMC are endpoints, so a path may
  * reach them but never pass through them.
+ *
+ * The rear panel is deliberately absent, and `hca` must stay absent too. An
+ * OSFP cage hangs off adapters only, so if an adapter could forward, Dijkstra
+ * would find `gpu -> switch -> hca -> cage -> hca` and `classifyPath` would
+ * label a route that leaves the chassis as PIX -- "at most a single PCIe
+ * bridge". That would be a lie printed in the trace panel and in
+ * `nvidia-smi topo -m`.
  */
 function isTransitNode(kind: InternalNodeKind): boolean {
   return kind === "cpu-socket" || kind === "pcie-switch" || kind === "nvswitch";
@@ -534,6 +716,11 @@ function edgeCost(edge: InternalEdge): number {
       return 10;
     case "upi":
       return 100;
+    case "cabling":
+      // Deliberately above UPI. Nothing inside the chassis should ever be
+      // routed through the rear panel; if a future change makes an adapter a
+      // transit node, this keeps an in-chassis route from winning via a cage.
+      return 1000;
   }
 }
 
@@ -700,7 +887,7 @@ export function pairedAdapterForGpu(
 
 /**
  * Free-text component search, for the "where is X?" interaction.
- * Matches label, device name, interface name and kind.
+ * Matches label, device name, interface name, kind and any explicit aliases.
  */
 export function findComponents(
   topo: DGXInternalTopology,
@@ -709,7 +896,15 @@ export function findComponents(
   const q = query.trim().toLowerCase();
   if (!q) return [];
   return topo.nodes.filter((n) =>
-    [n.label, n.deviceName, n.interfaceName, n.kind, n.role, n.pciAddress]
+    [
+      n.label,
+      n.deviceName,
+      n.interfaceName,
+      n.kind,
+      n.role,
+      n.pciAddress,
+      ...(n.aliases ?? []),
+    ]
       .filter((v): v is string => typeof v === "string")
       .some((v) => v.toLowerCase().includes(q)),
   );
@@ -849,6 +1044,135 @@ export function buildTopoMatrix(topo: DGXInternalTopology): TopoMatrix {
   }));
 
   return { gpus, adapters, rows };
+}
+
+/**
+ * One leg of the physical path off this node.
+ */
+export interface ChainSegment {
+  from: InternalNode;
+  to: InternalNode;
+  edge: InternalEdge;
+  /** The medium, short enough for a table cell: "PCIe Gen5 x16", "MPO-12/APC". */
+  label: string;
+  detail: string;
+  sourcing: Sourcing;
+}
+
+/**
+ * The whole run from one GPU to the rail it talks over: GPU -> PCIe switch ->
+ * ConnectX-7 -> Cedar-7 -> OSFP cage -> fiber -> rail n.
+ *
+ * This is the rear panel's own derivation, in place of the generic trace.
+ * `pathBetween` deliberately cannot route through the rear panel (see
+ * `isTransitNode`), so offering a cage as a trace endpoint would render an
+ * empty panel; this walks the documented relations instead.
+ */
+export interface PhysicalChain {
+  gpu: InternalNode;
+  adapter: InternalNode;
+  cage: InternalNode;
+  port: InternalNode;
+  /** Which optical engine of the twin-port cage carries this rail. */
+  engine: 0 | 1;
+  /** Which Cedar-7 module the adapter ASIC sits on. */
+  moduleIndex: number;
+  rail: number;
+  nodes: InternalNode[];
+  edges: InternalEdge[];
+  segments: ChainSegment[];
+}
+
+/**
+ * The physical chain for a GPU, or null when this topology has no cabling
+ * layer -- so an architecture that has not been modelled to the rear panel
+ * degrades instead of throwing.
+ */
+export function physicalChainForGpu(
+  topo: DGXInternalTopology,
+  gpuId: string,
+): PhysicalChain | null {
+  const gpu = getNode(topo, gpuId);
+  if (!gpu || gpu.kind !== "gpu") return null;
+  const adapter = pairedAdapterForGpu(topo, gpuId);
+  if (!adapter) return null;
+
+  const toCage = topo.edges.find(
+    (e) =>
+      e.kind === "cabling" &&
+      e.from === adapter.id &&
+      getNode(topo, e.to)?.kind === "osfp-cage",
+  );
+  if (!toCage) return null;
+  const cage = getNode(topo, toCage.to);
+  if (!cage) return null;
+
+  // The same engine on the far side of the cage: a twin-port cage carries two
+  // rails, and the engine is what tells them apart.
+  const toRail = topo.edges.find(
+    (e) =>
+      e.kind === "cabling" &&
+      e.from === cage.id &&
+      e.engine === toCage.engine &&
+      getNode(topo, e.to)?.kind === "fabric-port",
+  );
+  if (!toRail) return null;
+  const port = getNode(topo, toRail.to);
+  if (!port || port.rail === undefined) return null;
+
+  // Take the in-chassis leg from the graph rather than describing it again,
+  // so the Gen5 x16 hop is the real modelled edge.
+  const inChassis = pathBetween(topo, gpu.id, adapter.id);
+  if (!inChassis) return null;
+
+  const nodeFor = (id: string) => getNode(topo, id)!;
+  const segments: ChainSegment[] = [];
+
+  inChassis.edges.forEach((edge, i) => {
+    const from = nodeFor(inChassis.nodes[i]);
+    const to = nodeFor(inChassis.nodes[i + 1]);
+    segments.push({
+      from,
+      to,
+      edge,
+      label: edge.pcieLink ? `PCIe ${edge.pcieLink}` : edge.kind,
+      detail:
+        edge.pcieLink === "Gen5 x16"
+          ? `${PCIE_X16_GBS.Gen5} GB/s per direction, which is what one ${PORT_RATE_GBS} Gb/s port needs (${PORT_RATE_GBS / 8} GB/s). Gen4 x16 carries ${PCIE_X16_GBS.Gen4} GB/s and would not.`
+          : "",
+      sourcing: edge.sourcing,
+    });
+  });
+
+  segments.push({
+    from: adapter,
+    to: cage,
+    edge: toCage,
+    label: `${LANES_PER_ENGINE} x ${NDR_LANE_RATE_GBS} Gb/s PAM4`,
+    detail: toCage.media ?? "",
+    sourcing: toCage.sourcing,
+  });
+  segments.push({
+    from: cage,
+    to: port,
+    edge: toRail,
+    label: "MPO-12/APC",
+    detail: toRail.media ?? "",
+    sourcing: toRail.sourcing,
+  });
+
+  return {
+    gpu,
+    adapter,
+    cage,
+    port,
+    engine: (toCage.engine ?? 0) as 0 | 1,
+    moduleIndex: cage.numaNode ?? 0,
+    rail: port.rail,
+    nodes: [...inChassis.nodes.map(nodeFor), cage, port],
+    edges: [...inChassis.edges, toCage, toRail],
+    segments,
+  };
 }
 
 /** Components worth offering as trace endpoints, grouped for a picker. */

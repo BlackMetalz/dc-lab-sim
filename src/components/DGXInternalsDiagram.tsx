@@ -19,6 +19,7 @@ import type {
   InternalEdge,
   InternalEdgeKind,
   InternalNode,
+  InternalNodeKind,
 } from "@/data/dgxInternals";
 import { edgeRoute } from "@/utils/dgxDiagramRouting";
 import { GROUP_STYLE, layout, type Placed } from "@/utils/dgxDiagramLayout";
@@ -39,9 +40,14 @@ export interface DGXInternalsDiagramProps {
 
 const EMPTY_IDS: string[] = [];
 const PATH_COLOR = "#ffb020";
-const ALL_LAYERS: InternalEdgeKind[] = ["nvlink", "pcie", "upi"];
+const ALL_LAYERS: InternalEdgeKind[] = ["nvlink", "pcie", "upi", "cabling"];
 
-const KIND_FILL: Record<string, string> = {
+/**
+ * Typed by node kind rather than `string` on purpose: a missing colour would
+ * otherwise fall through to a default and ship as a grey box nobody notices,
+ * so adding a kind has to be a compile error here too.
+ */
+const KIND_FILL: Record<InternalNodeKind, string> = {
   "cpu-socket": "#1e3a5f",
   "pcie-switch": "#3f2d56",
   gpu: "#2d4a1e",
@@ -50,9 +56,11 @@ const KIND_FILL: Record<string, string> = {
   dpu: "#4a1e3b",
   nvme: "#333945",
   bmc: "#452a2a",
+  "osfp-cage": "#16304a",
+  "fabric-port": "#101f2e",
 };
 
-const KIND_STROKE: Record<string, string> = {
+const KIND_STROKE: Record<InternalNodeKind, string> = {
   "cpu-socket": "#4a90d9",
   "pcie-switch": "#a070e0",
   gpu: "#76b900",
@@ -61,12 +69,15 @@ const KIND_STROKE: Record<string, string> = {
   dpu: "#e060a0",
   nvme: "#8a94a6",
   bmc: "#e07070",
+  "osfp-cage": "#58a6ff",
+  "fabric-port": "#3f7bbf",
 };
 
 const EDGE_STYLE: Record<InternalEdgeKind, { color: string; width: number }> = {
   nvlink: { color: "#76b900", width: 1.1 },
   pcie: { color: "#6b7a99", width: 1.6 },
   upi: { color: "#e0b020", width: 2.4 },
+  cabling: { color: "#58a6ff", width: 1.8 },
 };
 
 const shortLabel = (n: InternalNode): string => {
