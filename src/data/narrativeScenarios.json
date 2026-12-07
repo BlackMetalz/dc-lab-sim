@@ -1796,7 +1796,7 @@
       "narrative": {
         "hook": "A newly racked DGX node's InfiniBand ports refuse to train at full {{NET_PROTOCOL}} {{NET_RATE_GBS}} Gb/s speed.",
         "setting": "The datacenter team just installed a new {{SYSTEM_NAME}} node. Cabling is complete, but the fabric manager reports degraded link widths on two ports.",
-        "resolution": "You traced the issue to a faulty QSFP-DD transceiver with dirty fiber connectors, confirmed via mlxlink eye diagram analysis and mlxcables diagnostics. After reseating and cleaning the optics, all ports trained at full 4x {{NET_PROTOCOL}} speed."
+        "resolution": "You traced the issue to a faulty twin-port OSFP transceiver with dirty fiber connectors, confirmed via mlxlink eye diagram analysis and mlxcables diagnostics. After reseating and cleaning the optics, all ports trained at full 4x {{NET_PROTOCOL}} speed."
       },
       "commandFamilies": ["infiniband-tools", "gpu-monitoring", "bmc-hardware"],
       "estimatedMinutes": 15,
@@ -1812,7 +1812,7 @@
           "validation": {
             "type": "none"
           },
-          "conceptContent": "InfiniBand is a high-bandwidth, low-latency network fabric used in GPU clusters for inter-node communication.\n\n{{SYSTEM_NAME}} uses {{NET_PROTOCOL}} (Next Data Rate) InfiniBand:\n- 400 Gb/s per port (4x lanes at 100 Gb/s each)\n- Sub-microsecond latency\n- RDMA (Remote Direct Memory Access) for GPU-to-GPU transfers\n\nKey concepts:\n- Link Width: Number of lanes (1x, 4x). Full speed requires 4x.\n- Link Rate: Speed per lane. {{NET_PROTOCOL}} = 100 Gb/s per lane.\n- HCA: Host Channel Adapter — the InfiniBand NIC in each node.\n- Transceiver: QSFP-DD module that converts electrical signals to optical.\n\nDegraded link width (1x instead of 4x) usually points to a cable or transceiver issue.",
+          "conceptContent": "InfiniBand is a high-bandwidth, low-latency network fabric used in GPU clusters for inter-node communication.\n\n{{SYSTEM_NAME}} uses {{NET_PROTOCOL}} (Next Data Rate) InfiniBand:\n- 400 Gb/s per port (4x lanes at 100 Gb/s each)\n- Sub-microsecond latency\n- RDMA (Remote Direct Memory Access) for GPU-to-GPU transfers\n\nKey concepts:\n- Link Width: Number of lanes (1x, 4x). Full speed requires 4x.\n- Link Rate: Speed per lane. {{NET_PROTOCOL}} = 100 Gb/s per lane.\n- HCA: Host Channel Adapter — the InfiniBand NIC in each node.\n- Transceiver: twin-port OSFP module that converts electrical signals to optical. One module holds two independent 400 Gb/s engines, each with its own MPO-12/APC fiber and its own IB port.\n\nDegraded link width (1x instead of 4x) usually points to a cable or transceiver issue.",
           "tips": [
             "ibstat is the first command to check port status and link speed",
             "{{NET_PROTOCOL}} at 1x width runs at only 100 Gb/s instead of 400 Gb/s — a 75% bandwidth loss"
@@ -1895,7 +1895,7 @@
         },
         {
           "id": "step-6",
-          "situation": "mlxcables shows the QSFP-DD transceivers are installed, but one reports elevated temperature and the other shows a 'high bit error rate' flag.",
+          "situation": "mlxcables shows the OSFP transceivers are installed, but one reports elevated temperature and the other shows a 'high bit error rate' flag.",
           "task": "Run mlxlink to check the physical signal quality and eye diagram metrics on the degraded port.",
           "expectedCommands": ["mlxlink -d mlx5_0 -p 1 -c"],
           "hints": [

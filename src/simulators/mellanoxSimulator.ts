@@ -760,7 +760,7 @@ export class MellanoxSimulator extends BaseSimulator {
       portNumber,
     );
     output += "Vendor                          : Mellanox\n";
-    output += `Part Number                     : ${this.mlxLinkCable(port).partNumber}\n\n`;
+    output += `Part Number                     : ${this.mlxLinkModule(port).partNumber}\n\n`;
     output +=
       port.state === "Active"
         ? "\x1b[32m✓ Link is healthy\x1b[0m\n"
@@ -900,29 +900,45 @@ export class MellanoxSimulator extends BaseSimulator {
    * tool: they live in Supported Info, which mlxlink prints alongside it.
    */
   /**
-   * The cable a port of this rate is wired with. The form factor follows the
-   * rate, and the part number names the cable that carries it: OSFP from
-   * NDR, QSFP56 for HDR, QSFP28 for EDR.
+   * The module a port of this rate is wired with. The form factor follows the
+   * rate: OSFP from NDR, QSFP56 for HDR, QSFP28 for EDR.
+   *
+   * An NDR compute port on a DGX H100 is optical, not copper. The port is one
+   * of the two 400 Gb/s engines inside a twin-port OSFP module -- NVIDIA's
+   * MMA4Z00-NS, 800 Gb/s of 8 x 100 Gb/s PAM4 lanes split into two
+   * independent 4-lane SR4 engines, each terminating its own MPO-12/APC
+   * ribbon over 850 nm multimode fiber. The DGX end takes the flat-top
+   * `-FLT` variant; the finned-top one is for the air-cooled switch.
+   *
+   * HDR and EDR here are the short in-rack runs, which stay passive copper.
    */
-  private mlxLinkCable(port: InfiniBandPort): {
+  private mlxLinkModule(port: InfiniBandPort): {
     identifier: string;
     partNumber: string;
     distance: string;
+    optical: boolean;
   } {
     if (port.rate >= 400) {
-      return { identifier: "OSFP", partNumber: "MCP4Y10-N001", distance: "1" };
+      return {
+        identifier: "OSFP",
+        partNumber: "MMA4Z00-NS-FLT",
+        distance: "50",
+        optical: true,
+      };
     }
     if (port.rate >= 200) {
       return {
         identifier: "QSFP56",
         partNumber: "MCP1650-H001E30",
         distance: "1",
+        optical: false,
       };
     }
     return {
       identifier: "QSFP28",
       partNumber: "MCP1600-C003E30N",
       distance: "3",
+      optical: false,
     };
   }
 
@@ -934,34 +950,70 @@ export class MellanoxSimulator extends BaseSimulator {
       .slice(-5)
       .toUpperCase();
     const standard = getIBStandardName(port.rate);
-    const { identifier, partNumber, distance } = this.mlxLinkCable(port);
+    const { identifier, partNumber, distance, optical } =
+      this.mlxLinkModule(port);
 
     const rows: [string, string][] = [
       ["Identifier", identifier],
       ["Compliance", `IB ${standard}`],
-      // These are passive copper cables, so there is no laser and none of
-      // the optical readings an active module would report.
-      ["Cable Technology", "Copper cable unequalized"],
-      ["Cable Type", "Passive copper cable"],
+      ...(optical
+        ? ([
+            // An active module has a laser, so every optical reading is a
+            // real value with an alarm range rather than N/A.
+            ["Cable Technology", "Optical"],
+            ["Cable Type", "Optical Module"],
+          ] as [string, string][])
+        : ([
+            // Passive copper has no laser and none of the readings an active
+            // module would report.
+            ["Cable Technology", "Copper cable unequalized"],
+            ["Cable Type", "Passive copper cable"],
+          ] as [string, string][])),
       ["OUI", "Mellanox"],
       ["Vendor Name", "Mellanox"],
       ["Vendor Part Number", partNumber],
       ["Vendor Serial Number", `MT${serialSuffix}FT05432`],
       ["Rev", "A2"],
-      ["Wavelength [nm]", "N/A"],
+      // 850 nm multimode over an MPO-12/APC ribbon, 4 of its lanes per engine.
+      ["Wavelength [nm]", optical ? "850" : "N/A"],
       ["Transfer Distance [m]", distance],
-      ["Attenuation (5g,7g,12g) [dB]", port.rate >= 200 ? "6,8,11" : "9,11,15"],
-      ["FW Version", "N/A"],
+      ...(optical
+        ? ([["Attenuation (5g,7g,12g) [dB]", "N/A"]] as [string, string][])
+        : ([
+            [
+              "Attenuation (5g,7g,12g) [dB]",
+              port.rate >= 200 ? "6,8,11" : "9,11,15",
+            ],
+          ] as [string, string][])),
+      ["FW Version", optical ? "2.10.2000" : "N/A"],
       ["Digital Diagnostic Monitoring", "Yes"],
-      ["Power Class", "1.5 W max"],
-      ["CDR RX", "N/A"],
-      ["CDR TX", "N/A"],
-      ["LOS Alarm", "N/A"],
+      // A twin-port OSFP draws for both engines at once.
+      ["Power Class", optical ? "15.0 W max" : "1.5 W max"],
+      ["CDR RX", optical ? "ON" : "N/A"],
+      ["CDR TX", optical ? "ON" : "N/A"],
+      ["LOS Alarm", optical ? "No" : "N/A"],
       ["Temperature [C]", "32 [-10..80]"],
       ["Voltage [mV]", "3300 [3100..3500]"],
-      ["Bias Current [mA]", "N/A"],
-      ["Rx Power Current [dBm]", "N/A"],
-      ["Tx Power Current [dBm]", "N/A"],
+      ...(optical
+        ? ([
+            [
+              "Bias Current [mA]",
+              this.formatMLXLinkLanes(["7.2", "7.1", "7.3", "7.2"]),
+            ],
+            [
+              "Rx Power Current [dBm]",
+              this.formatMLXLinkLanes(["-2.11", "-2.04", "-2.19", "-2.08"]),
+            ],
+            [
+              "Tx Power Current [dBm]",
+              this.formatMLXLinkLanes(["-1.62", "-1.58", "-1.70", "-1.65"]),
+            ],
+          ] as [string, string][])
+        : ([
+            ["Bias Current [mA]", "N/A"],
+            ["Rx Power Current [dBm]", "N/A"],
+            ["Tx Power Current [dBm]", "N/A"],
+          ] as [string, string][])),
     ];
 
     return this.formatMLXLinkBlock("Module Info", rows);
@@ -1211,18 +1263,32 @@ export class MellanoxSimulator extends BaseSimulator {
     let output = "\nCable Information\n";
     output += "=================\n\n";
 
-    node.hcas.slice(0, 2).forEach((_hca, idx) => {
+    // Compute ports are optical, so this has to report the same module that
+    // `mlxlink -m` does -- a twin-port OSFP, not a DAC. Two adjacent ports
+    // share one module, which is why the cage index is the port index halved.
+    node.hcas.slice(0, 2).forEach((hca, idx) => {
+      const rate = hca.ports[0]?.rate ?? 400;
+      const optical = rate >= 400;
       output += `Port ${idx + 1}:\n`;
       output += "--------\n";
-      output += `Cable Type:              Passive Copper Cable (DAC)\n`;
-      output += `Length:                  2m\n`;
-      output += `Vendor:                  Mellanox\n`;
-      output += `Part Number:             MCP1650-H002E30\n`;
+      if (optical) {
+        output += `Cable Type:              Twin-port OSFP Optical Module (2x400G SR4)\n`;
+        output += `Cage:                    ${Math.floor(idx / 2)} (flat-top), engine ${idx % 2}\n`;
+        output += `Connector:               MPO-12/APC, 850nm multimode\n`;
+        output += `Length:                  Up to 50m\n`;
+        output += `Vendor:                  Mellanox\n`;
+        output += `Part Number:             MMA4Z00-NS-FLT\n`;
+      } else {
+        output += `Cable Type:              Passive Copper Cable (DAC)\n`;
+        output += `Length:                  2m\n`;
+        output += `Vendor:                  Mellanox\n`;
+        output += `Part Number:             MCP1650-H002E30\n`;
+      }
       output += `Serial Number:           MT${(2100000000 + idx).toString()}\n`;
       output += `Temperature:             32°C\n`;
       output += `Voltage:                 3.30V\n`;
-      output += `TX Power (Lane 0):       N/A (DAC)\n`;
-      output += `RX Power (Lane 0):       N/A (DAC)\n`;
+      output += `TX Power (Lane 0):       ${optical ? "-1.62 dBm" : "N/A (DAC)"}\n`;
+      output += `RX Power (Lane 0):       ${optical ? "-2.11 dBm" : "N/A (DAC)"}\n`;
       output += `Status:                  \x1b[32mOK\x1b[0m\n\n`;
     });
 

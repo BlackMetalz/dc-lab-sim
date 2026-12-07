@@ -40,7 +40,7 @@
       "arguments": "<image_path>",
       "argument_type": "path",
       "required": false,
-      "example": "-i fw-ConnectX7-rel-28_39_1002-MCX713106AS-VEA_Ax-UEFI-14.32.12-FlexBoot-3.7.201.bin"
+      "example": "-i fw-ConnectX7-rel-28_39_1002-MCX75310AAS-NEAT-UEFI-14.32.12-FlexBoot-3.7.201.bin"
     },
     {
       "long": "--online-activate",
@@ -155,7 +155,7 @@
     {
       "description": "Query firmware versions on all detected devices",
       "command": "mlxfwmanager --query",
-      "output_example": "Querying Mellanox devices firmware ...\n\nDevice #1:\n----------\n\n  Device Type:      ConnectX7\n  Part Number:      MCX713106AS-VEA_Ax\n  Description:      NVIDIA ConnectX-7 Single Port QSFP112 400Gb/s\n  PSID:             MT_0000000884\n  PCI Device Name:  /dev/mst/mt4129_pciconf0\n  Base GUID:        0x506b4b0300ab1234\n  Versions:         Current        Available     \n     FW             28.39.1002     28.39.2006\n     PXE            3.7.0201       3.7.0301\n     UEFI           14.32.12       14.33.15\n\n  Status:           Update available",
+      "output_example": "Querying Mellanox devices firmware ...\n\nDevice #1:\n----------\n\n  Device Type:      ConnectX7\n  Part Number:      MCX75310AAS-NEAT\n  Description:      NVIDIA ConnectX-7 Single Port OSFP 400Gb/s NDR\n  PSID:             MT_0000000884\n  PCI Device Name:  /dev/mst/mt4129_pciconf0\n  Base GUID:        0x506b4b0300ab1234\n  Versions:         Current        Available     \n     FW             28.39.1002     28.39.2006\n     PXE            3.7.0201       3.7.0301\n     UEFI           14.32.12       14.33.15\n\n  Status:           Update available",
       "requires_root": true
     },
     {
@@ -181,7 +181,7 @@
     {
       "description": "Check available online firmware for a specific PSID",
       "command": "mlxfwmanager --online-query-psid MT_0000000884",
-      "output_example": "Querying online firmware for PSID: MT_0000000884\n\nPSID:             MT_0000000884\nProduct:          MCX713106AS-VEA_Ax\nDescription:      NVIDIA ConnectX-7 Single Port QSFP112 400Gb/s\n\nAvailable Versions:\n  28.39.2006 (latest)\n  28.39.1002\n  28.38.1000",
+      "output_example": "Querying online firmware for PSID: MT_0000000884\n\nPSID:             MT_0000000884\nProduct:          MCX75310AAS-NEAT\nDescription:      NVIDIA ConnectX-7 Single Port OSFP 400Gb/s NDR\n\nAvailable Versions:\n  28.39.2006 (latest)\n  28.39.1002\n  28.38.1000",
       "requires_root": false
     },
     {
@@ -192,7 +192,7 @@
     {
       "description": "List contents of a firmware image file",
       "command": "mlxfwmanager -l -i /path/to/firmware.bin",
-      "output_example": "Image file: /path/to/firmware.bin\n\nContained devices:\n  PSID: MT_0000000884\n  Product: MCX713106AS-VEA_Ax\n  FW Version: 28.39.2006\n  PXE Version: 3.7.0301\n  UEFI Version: 14.33.15",
+      "output_example": "Image file: /path/to/firmware.bin\n\nContained devices:\n  PSID: MT_0000000884\n  Product: MCX75310AAS-NEAT\n  FW Version: 28.39.2006\n  PXE Version: 3.7.0301\n  UEFI Version: 14.33.15",
       "requires_root": false
     },
     {

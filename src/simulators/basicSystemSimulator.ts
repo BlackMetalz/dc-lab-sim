@@ -2074,8 +2074,15 @@ Options:
 
     if (component === "all" || component === "transceiver") {
       output += `Optical Transceivers:\n`;
-      node.hcas.forEach((_hca: InfiniBandHCA, idx: number) => {
-        output += `  Port ${idx + 1}: QSFP-DD 400G - FW 2.10.2000\n`;
+      node.hcas.forEach((hca: InfiniBandHCA, idx: number) => {
+        // One twin-port OSFP carries two 400 Gb/s engines, so the module a
+        // port belongs to is the port index halved. Same module `mlxlink -m`
+        // and `mlxcables` report; below NDR the run is passive copper and
+        // has no firmware to check, which is what they say too.
+        const optical = (hca.ports[0]?.rate ?? 400) >= 400;
+        output += optical
+          ? `  Port ${idx + 1}: OSFP twin-port 2x400G (MMA4Z00-NS-FLT), cage ${Math.floor(idx / 2)} engine ${idx % 2} - FW 2.10.2000\n`
+          : `  Port ${idx + 1}: passive copper (DAC) - no module firmware\n`;
       });
       output += `  Status: Current\n`;
     }

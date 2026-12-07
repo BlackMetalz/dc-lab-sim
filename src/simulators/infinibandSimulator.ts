@@ -380,11 +380,23 @@ Options:
       output += `${"=".repeat(60)}\n\n`;
 
       node.hcas.forEach((hca, idx) => {
-        output += `Port ${idx + 1}: ${hca.ports[0]?.guid || "unknown"}\n`;
-        output += `  Cable Type: QSFP-DD AOC\n`;
-        output += `  Cable Length: 5m\n`;
-        output += `  Link State: ${hca.ports[0]?.state || "Active"}\n`;
         const portRate = hca.ports[0]?.rate || 400;
+        // NDR compute ports are optical - one 400 Gb/s SR4 engine of a
+        // twin-port OSFP, over its own MPO-12/APC ribbon. HDR and below are
+        // the short in-rack copper runs. `mlxlink -m` and `mlxcables` split
+        // on the same rate, so the three tools cannot describe one module
+        // three ways.
+        const optical = portRate >= 400;
+        output += `Port ${idx + 1}: ${hca.ports[0]?.guid || "unknown"}\n`;
+        if (optical) {
+          output += `  Cable Type: Twin-port OSFP (2x400G SR4), MPO-12/APC\n`;
+          output += `  Cage: ${Math.floor(idx / 2)} engine ${idx % 2}\n`;
+          output += `  Cable Length: 10m (850nm multimode, rated 50m)\n`;
+        } else {
+          output += `  Cable Type: Passive copper (DAC)\n`;
+          output += `  Cable Length: 2m\n`;
+        }
+        output += `  Link State: ${hca.ports[0]?.state || "Active"}\n`;
         output += `  Link Speed: ${portRate} Gb/s (${getIBStandardName(portRate)})\n`;
 
         // Add signal quality metrics
@@ -394,12 +406,20 @@ Options:
         const snr = 25 + Math.random() * 5; // Signal-to-Noise Ratio 25-30 dB
 
         output += `\n  Signal Quality Metrics:\n`;
-        output += `    RX Power: ${rxPower.toFixed(2)} dBm (Normal: -3.0 to -1.5)\n`;
-        output += `    TX Power: ${txPower.toFixed(2)} dBm (Normal: -2.0 to -1.0)\n`;
+        // Optical power is a laser's reading. A passive cable has no laser,
+        // so printing a dBm figure for one is how this report used to
+        // contradict the module it had just named.
+        if (optical) {
+          output += `    RX Power: ${rxPower.toFixed(2)} dBm (Normal: -3.0 to -1.5)\n`;
+          output += `    TX Power: ${txPower.toFixed(2)} dBm (Normal: -2.0 to -1.0)\n`;
+        } else {
+          output += `    RX Power: N/A (passive copper)\n`;
+          output += `    TX Power: N/A (passive copper)\n`;
+        }
         output += `    Bit Error Rate: ${ber.toExponential(2)} (Threshold: < 1e-9)\n`;
         output += `    SNR: ${snr.toFixed(1)} dB (Normal: > 20 dB)\n`;
         output += `    Eye Opening: 95% (Normal: > 80%)\n`;
-        output += `    Status: ${rxPower > -3 && ber < 1e-9 && snr > 20 ? "✓ PASS" : "✗ FAIL"}\n`;
+        output += `    Status: ${ber < 1e-9 && snr > 20 && (!optical || rxPower > -3) ? "✓ PASS" : "✗ FAIL"}\n`;
         output += `\n`;
       });
     }
