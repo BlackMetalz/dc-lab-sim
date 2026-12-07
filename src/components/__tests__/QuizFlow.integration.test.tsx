@@ -6,7 +6,7 @@
  * - Answering questions
  * - Showing results
  * - Recording results in store
- * - Updating CommandFamilyCards progress
+ * - Updating family progress in the learning store
  */
 
 import React from "react";
