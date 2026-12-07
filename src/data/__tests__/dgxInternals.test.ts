@@ -29,6 +29,64 @@ import { getHardwareSpecs } from "../hardwareSpecs";
 
 const topo = DGX_H100_INTERNALS;
 
+describe("NVMe NUMA affinity is not claimed", () => {
+  const topo = getInternalTopology("DGX-H100")!;
+  const drives = topo.nodes.filter((n) => n.kind === "nvme");
+
+  it("models both drive groups", () => {
+    expect(drives.map((d) => d.id).sort()).toEqual(["nvme-data", "nvme-os"]);
+  });
+
+  it("gives them no NUMA node, because no PCI address is published", () => {
+    // Every other NUMA assignment in this model comes from a bus number the
+    // user guide prints. Carrying one here would put a core-affinity range
+    // and a "documented" badge on a guess.
+    for (const drive of drives) {
+      expect(drive.numaNode, drive.id).toBeUndefined();
+    }
+  });
+
+  it("keeps the CPU 0 attachment marked as inferred", () => {
+    const edges = topo.edges.filter((e) =>
+      drives.some((d) => d.id === e.to || d.id === e.from),
+    );
+    expect(edges.length).toBeGreaterThan(0);
+    for (const edge of edges) {
+      expect(edge.sourcing, edge.id).toBe("inferred");
+    }
+  });
+
+  it("says why the node is documented but its placement is not", () => {
+    for (const drive of drives) {
+      expect(drive.sourcing, drive.id).toBe("documented");
+      expect(drive.note, drive.id).toMatch(/does not publish a PCI address/);
+    }
+  });
+
+  it("never lets a component claim a NUMA node without a documented bus", () => {
+    // The guard that would have caught this: anything carrying a NUMA node
+    // has to be something the model can place from an address.
+    for (const node of topo.nodes) {
+      if (node.numaNode === undefined) continue;
+      const placeable =
+        node.pciAddress !== undefined ||
+        [
+          "cpu-socket",
+          "gpu",
+          "hca",
+          "dpu",
+          "pcie-switch",
+          "osfp-cage",
+          "fabric-port",
+        ].includes(node.kind);
+      expect(
+        placeable,
+        `${node.id} (${node.kind}) claims NUMA ${node.numaNode}`,
+      ).toBe(true);
+    }
+  });
+});
+
 describe("dgxInternals - DGX H100 inventory", () => {
   it("has 8 GPUs", () => {
     expect(getNodesByKind(topo, "gpu")).toHaveLength(8);

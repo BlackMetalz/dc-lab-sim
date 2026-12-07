@@ -385,3 +385,64 @@ describe("NodeInternalsView", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("grouping axis", () => {
+  it("offers both axes and starts on the chassis cross-section", () => {
+    render(<NodeInternalsView />);
+    expect(screen.getByTestId("group-by-tray")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("group-by-numa")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("switches to the NUMA axis on click", () => {
+    render(<NodeInternalsView />);
+    fireEvent.click(screen.getByTestId("group-by-numa"));
+    expect(screen.getByTestId("group-by-numa")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("group-by-tray")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("explains the axis on screen, not the other one", () => {
+    render(<NodeInternalsView />);
+    // Tray view describes columns and PCIe brackets.
+    expect(screen.getByText(/Each column is one GPU/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Each column is one memory controller/),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByTestId("group-by-numa"));
+    expect(
+      screen.getByText(/Each column is one memory controller/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Each column is one GPU/)).toBeNull();
+    // And it names the one gap rather than hiding it.
+    expect(
+      screen.getByText(/drives are in neither column/),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the layer toggles usable on either axis", () => {
+    render(<NodeInternalsView />);
+    fireEvent.click(screen.getByTestId("group-by-numa"));
+    // The physical layer is suppressed in the NUMA view rather than removed,
+    // so the control stays where it was and switching back restores it.
+    expect(
+      screen.getByRole("button", { name: /Physical \/ cabling/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("group-by-tray"));
+    expect(screen.getByTestId("group-by-tray")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+});

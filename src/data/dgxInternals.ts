@@ -457,22 +457,39 @@ function buildDgxH100(): DGXInternalTopology {
   }
 
   // --- Storage -----------------------------------------------------------
+  // Capacities are documented; socket affinity is not. Every other NUMA
+  // assignment in this model comes from a PCI bus number the user guide
+  // prints, and the drives are the one component it gives no address for.
+  // Carrying `numaNode` here would put a core range and a "documented"
+  // badge on the inspector for something nothing in the model supports.
+  const NVME_NUMA_NOTE =
+    "NVIDIA does not publish a PCI address for the drives, so this model " +
+    "cannot say which socket they hang off. Every other NUMA assignment " +
+    "here is derived from a documented bus number; this one would be a " +
+    "guess, so the drives carry no NUMA node at all. On real hardware, " +
+    "cat /sys/bus/pci/devices/<addr>/numa_node settles it in one command.";
+
   nodes.push({
     id: "nvme-os",
     kind: "nvme",
     label: "2 x 1.92TB NVMe M.2 (RAID 1, OS)",
     zone: "storage",
-    numaNode: 0,
     sourcing: "documented",
+    note: NVME_NUMA_NOTE,
   });
   nodes.push({
     id: "nvme-data",
     kind: "nvme",
     label: "8 x 3.84TB NVMe U.2 (RAID 0, data cache)",
     zone: "storage",
-    numaNode: 0,
     sourcing: "documented",
+    note: NVME_NUMA_NOTE,
   });
+  // Drawn to CPU 0 so the drives are not floating, and dashed because the
+  // attachment is this model's assumption. Eight U.2 drives at x4 is 32
+  // lanes on a socket already carrying four GPUs, four ConnectX-7 and two
+  // storage adapters, so a 4/4 split across both sockets is at least as
+  // likely - which is precisely why it is not asserted.
   pushEdge({
     id: "pcie-cpu0-nvme-os",
     kind: "pcie",
@@ -599,6 +616,7 @@ function buildDgxH100(): DGXInternalTopology {
       "A standard DGX H100 ships with ConnectX-7 adapters, not BlueField DPUs. The 2022 datasheet listed 2 x dual-port BlueField-3 for storage and in-band management; the current user guide and 2024 datasheet list 2 x dual-port ConnectX-7 instead. NVIDIA's networking docs describe both as supported storage I/O options, so BlueField-3 on a DGX H100 is a configuration choice rather than a fixed part. The DGX B200 ships with both.",
       "NVIDIA does not publish the PCIe switch count or layout. The four-switch arrangement here is inferred from PCI bus numbering and is marked as such on every affected node and edge.",
       "GPU PCI addresses are inferred from the documented addresses of their paired adapters.",
+      "The NVMe drives have no NUMA node in this model. Socket affinity everywhere else is derived from a PCI bus number the user guide prints, and no such address is published for the drives. They are drawn attached to CPU 0 as a dashed, inferred edge purely so they are not floating; 32 lanes of U.2 on one socket is a strong enough claim that it should be measured rather than assumed.",
       "Connection codes follow the definitions in the `nvidia-smi topo -m` legend. GPU-to-GPU (NV18), GPU-to-paired-adapter (PXB) and cross-socket (SYS) are confident; the code for a cross-switch, same-socket pair should be checked against real hardware output before it is relied on.",
       "Cage and engine assignment is this model's, not NVIDIA's. The four twin-port OSFP cages and the two four-ASIC Cedar-7 modules are documented; which adapter lands in which cage, and which engine carries which rail, is not. Adapter i is drawn on cage floor(i/2), engine i mod 2. One consequence: each cage ends up serving the same two columns as one PCIe switch, so the cage boundary lines up with the dashed PCIe bracket. That alignment is an artifact of two independent guesses -- a PCIe domain and an OSFP cage are unrelated groupings.",
       "Rail n of this node is drawn landing on the leaf that serves rail n. Rail optimisation is documented as the design; the physical leaf port is not. The cluster-level model marks the same link inferred for the same reason.",

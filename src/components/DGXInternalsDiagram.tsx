@@ -26,6 +26,7 @@ import {
   GROUP_STYLE,
   REAR_PANEL_H,
   layout,
+  layoutByNuma,
   rearPanelY,
   type Placed,
 } from "@/utils/dgxDiagramLayout";
@@ -38,6 +39,12 @@ export interface DGXInternalsDiagramProps {
   onSelect?: (node: InternalNode | null) => void;
   /** Which interconnect layers to draw. */
   visibleLayers?: InternalEdgeKind[];
+  /**
+   * What the boxes are grouped by. "tray" is the chassis cross-section;
+   * "numa" regroups the same components by the memory controller they are
+   * local to, which is the arrangement you need to place a process.
+   */
+  groupBy?: "tray" | "numa";
   /** Edge ids forming a traced route, drawn on top of everything else. */
   pathEdgeIds?: string[];
   /** Node ids on that route. */
@@ -105,6 +112,7 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
   selectedId,
   onSelect,
   visibleLayers,
+  groupBy = "tray",
   pathEdgeIds,
   pathNodeIds,
 }) => {
@@ -126,12 +134,19 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
   // Read from the RESOLVED list, not the raw prop: with every layer toggled
   // off the fallback shows all of them, and reading the prop would draw
   // cabling edges with no strip for them to land in.
-  const showPhysical = layers.includes("cabling");
+  const byNuma = groupBy === "numa";
+  // The rear panel is chassis skin. It has no place in a logical grouping,
+  // and the cages would have to be drawn in a NUMA column to appear at all,
+  // which would assert something about them that this view is not about.
+  const showPhysical = layers.includes("cabling") && !byNuma;
   const height = chassisHeight + (showPhysical ? REAR_PANEL_H : 0);
 
   const { placed, groups: boundaries } = useMemo(
-    () => layout(topology, width, chassisHeight, showPhysical),
-    [topology, width, chassisHeight, showPhysical],
+    () =>
+      byNuma
+        ? layoutByNuma(topology, width, chassisHeight)
+        : layout(topology, width, chassisHeight, showPhysical),
+    [byNuma, topology, width, chassisHeight, showPhysical],
   );
 
   // Latest-value refs so D3 handlers never close over stale props.
@@ -152,10 +167,14 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
 
     // --- chassis trays ---------------------------------------------------
     const bands = svg.append("g").attr("class", "zones");
-    const trays: Array<[string, number, number]> = [
-      ["CPU TRAY", 0.0, 0.26],
-      ["GPU TRAY (HGX BASEBOARD)", 0.62, 1.0],
-    ];
+    // Tray bands describe physical placement, so they are drawn only in the
+    // cross-section. In the NUMA view the domain boundaries do that job.
+    const trays: Array<[string, number, number]> = byNuma
+      ? []
+      : [
+          ["CPU TRAY", 0.0, 0.26],
+          ["GPU TRAY (HGX BASEBOARD)", 0.62, 1.0],
+        ];
     trays.forEach(([name, from, to]) => {
       bands
         .append("rect")
@@ -433,6 +452,7 @@ export const DGXInternalsDiagram: React.FC<DGXInternalsDiagramProps> = ({
     topology,
     width,
     chassisHeight,
+    byNuma,
     showPhysical,
     highlights,
     selectedId,

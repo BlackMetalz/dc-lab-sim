@@ -65,6 +65,21 @@ const LAYERS: Array<{ id: InternalEdgeKind; label: string; color: string }> = [
   { id: "cabling", label: "Physical / cabling", color: "#58a6ff" },
 ];
 
+type GroupAxis = "tray" | "numa";
+
+const GROUP_AXES: Array<{ id: GroupAxis; label: string; hint: string }> = [
+  {
+    id: "tray",
+    label: "By tray",
+    hint: "Chassis cross-section: where each board physically sits",
+  },
+  {
+    id: "numa",
+    label: "By NUMA",
+    hint: "Regrouped by the memory controller each component is local to",
+  },
+];
+
 /**
  * Typed by node kind rather than `string`: a missing label would otherwise
  * fall through silently and show a raw kind id in the inspector.
@@ -111,6 +126,7 @@ export const NodeInternalsView: React.FC = () => {
     "upi",
     "cabling",
   ]);
+  const [groupBy, setGroupBy] = useState<GroupAxis>("tray");
   const [traceFrom, setTraceFrom] = useState("");
   const [traceTo, setTraceTo] = useState("");
 
@@ -253,6 +269,34 @@ export const NodeInternalsView: React.FC = () => {
             )}
           </div>
 
+          {/* Grouping axis. The cross-section answers "where is this board";
+              the NUMA view answers "what shares a memory controller", which
+              is the question you have when placing a process rather than
+              when looking at the machine. Same components, same data - only
+              the axis they are sorted on changes. */}
+          <div
+            className="inline-flex rounded-md border border-gray-700 overflow-hidden"
+            role="group"
+            aria-label="Group components by"
+          >
+            {GROUP_AXES.map((axis) => (
+              <button
+                key={axis.id}
+                onClick={() => setGroupBy(axis.id)}
+                aria-pressed={groupBy === axis.id}
+                data-testid={`group-by-${axis.id}`}
+                title={axis.hint}
+                className={`px-2.5 py-1.5 text-xs transition-colors ${
+                  groupBy === axis.id
+                    ? "bg-gray-800 text-gray-200"
+                    : "bg-gray-900 text-gray-600 hover:text-gray-400"
+                }`}
+              >
+                {axis.label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center gap-2" data-tour="topology-layers">
             {LAYERS.map((l) => (
               <button
@@ -354,6 +398,7 @@ export const NodeInternalsView: React.FC = () => {
               selectedId={selectedId}
               onSelect={(n) => setSelectedId(n ? n.id : null)}
               visibleLayers={layers}
+              groupBy={groupBy}
               pathEdgeIds={
                 trace
                   ? trace.hops
@@ -372,80 +417,143 @@ export const NodeInternalsView: React.FC = () => {
                 How to read this
               </h4>
               <ul className="text-[11px] text-gray-500 space-y-1 leading-relaxed">
-                <li>
-                  <span className="text-gray-300">Each column is one GPU.</span>{" "}
-                  The adapter directly above a GPU is the one dedicated to it -
-                  that one-to-one pairing is what makes the east-west fabric
-                  rail-optimised.
-                </li>
-                <li>
-                  <span className="text-gray-300">
-                    A dashed bracket is one PCIe domain.
-                  </span>{" "}
-                  Two GPUs and their two adapters hang off a shared PCIe switch,
-                  which is why a GPU reaches its own adapter as PXB but anything
-                  further as PHB or SYS.
-                </li>
-                <li>
-                  <span className="text-gray-300">
-                    A Cedar-7 module is physical packaging,
-                  </span>{" "}
-                  not a PCIe boundary: NVIDIA consolidates four ConnectX-7 ASICs
-                  onto one interposer board that reaches the CPUs at one end and
-                  the GPU tray at the other. These are not eight loose cards.
-                  Each module serves one CPU socket, so the module split is also
-                  the NUMA split.
-                </li>
-                <li>
-                  <span className="text-gray-300">
-                    Four cages, eight ports.
-                  </span>{" "}
-                  One OSFP cage takes {OSFP_LANES_PER_CAGE} electrical lanes of{" "}
-                  {NDR_LANE_RATE_GBS} Gb/s PAM4, {CAGE_RATE_GBS} Gb/s in total.
-                  A twin-port transceiver puts two independent optical engines
-                  in one module; each takes {LANES_PER_ENGINE} lanes ={" "}
-                  {PORT_RATE_GBS} Gb/s and terminates its own fiber. Each engine
-                  is its own InfiniBand port with its own LID and GUID, so the
-                  fabric sees eight {PORT_RATE_GBS}G ports on this node, not
-                  four {CAGE_RATE_GBS}G ones. Twin-port is packaging, not
-                  bandwidth sharing.
-                </li>
-                <li>
-                  <span className="text-gray-300">
-                    One fiber per rail, straight down the column.
-                  </span>{" "}
-                  Each engine terminates one MPO-12/APC ribbon,{" "}
-                  {MPO_STRANDS_USED} of its 12 strands lit ({LANES_PER_ENGINE}{" "}
-                  TX + {LANES_PER_ENGINE} RX), on the leaf that serves that
-                  rail. Column n is GPU n, adapter n and rail n, 1:1 the whole
-                  way. Which cage and which engine a given adapter uses is this
-                  model&apos;s assumption, not NVIDIA&apos;s - and the way the
-                  cage boundaries line up with the dashed PCIe brackets is a
-                  coincidence of two guesses, not a relationship.
-                </li>
-                <li>
-                  <span className="text-gray-300">Why Gen5 is the floor.</span>{" "}
-                  One {PORT_RATE_GBS} Gb/s port is {PORT_RATE_GBS / 8} GB/s.
-                  PCIe Gen5 x16 carries {PCIE_X16_GBS.Gen5} GB/s and clears it;
-                  Gen4 x16 carries {PCIE_X16_GBS.Gen4} GB/s and does not. All
-                  eight together are {(PORT_RATE_GBS * 8) / 1000} Tb/s ={" "}
-                  {injectionBandwidthGBs(topology.systemType)} GB/s per
-                  direction of injection bandwidth. NVLink&apos;s 900 GB/s is
-                  not comparable - it never leaves the chassis - and the two
-                  storage and in-band adapters in the CPU tray are not part of
-                  that figure either.
-                </li>
-                <li>
-                  <span className="text-gray-300">
-                    The adapters in the CPU tray are not compute NICs.
-                  </span>{" "}
-                  They are dual-port cards in ordinary PCIe slots, carrying
-                  storage and in-band management, deliberately kept off the
-                  compute fabric so north-south I/O cannot contend with NCCL.
-                  The kernel numbers every mlx5 device in PCI bus order, so
-                  these slot cards take numbers in the middle of the run -
-                  mlx5_7 and mlx5_8 are storage ports, not GPU 7 and GPU 8.
-                </li>
+                {groupBy === "numa" && (
+                  <>
+                    <li>
+                      <span className="text-gray-300">
+                        Each column is one memory controller.
+                      </span>{" "}
+                      The same components as the cross-section, sorted by the
+                      socket they are local to instead of by the tray they sit
+                      in. Nothing moved in the machine; only the question did.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        The line between the CPUs is the cost.
+                      </span>{" "}
+                      Anything reaching across the gap pays a UPI hop, which is
+                      what <code>nvidia-smi topo -m</code> prints as SYS. Pin a
+                      process to the socket its GPU and its adapter are both in
+                      and that hop never happens.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        The NVSwitches sit outside both columns on purpose.
+                      </span>{" "}
+                      Every GPU reaches every NVSwitch, so GPU-to-GPU traffic
+                      does not care which socket either end is on. The NUMA
+                      split governs host memory, PCIe and the adapters - not
+                      NVLink.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        The drives are in neither column, and that is the honest
+                        answer.
+                      </span>{" "}
+                      Every other placement here comes from a PCI bus number the
+                      user guide prints; NVIDIA publishes no address for the
+                      drives. On real hardware{" "}
+                      <code>
+                        cat /sys/bus/pci/devices/&lt;addr&gt;/numa_node
+                      </code>{" "}
+                      settles it in one command.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        The split is not symmetrical.
+                      </span>{" "}
+                      Each socket gets four GPUs and four compute adapters, but
+                      the in-band management card sits on socket 1 only. That
+                      asymmetry comes straight from the documented bus
+                      addresses, and the cross-section hides it.
+                    </li>
+                  </>
+                )}
+                {groupBy === "tray" && (
+                  <>
+                    <li>
+                      <span className="text-gray-300">
+                        Each column is one GPU.
+                      </span>{" "}
+                      The adapter directly above a GPU is the one dedicated to
+                      it - that one-to-one pairing is what makes the east-west
+                      fabric rail-optimised.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        A dashed bracket is one PCIe domain.
+                      </span>{" "}
+                      Two GPUs and their two adapters hang off a shared PCIe
+                      switch, which is why a GPU reaches its own adapter as PXB
+                      but anything further as PHB or SYS.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        A Cedar-7 module is physical packaging,
+                      </span>{" "}
+                      not a PCIe boundary: NVIDIA consolidates four ConnectX-7
+                      ASICs onto one interposer board that reaches the CPUs at
+                      one end and the GPU tray at the other. These are not eight
+                      loose cards. Each module serves one CPU socket, so the
+                      module split is also the NUMA split.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        Four cages, eight ports.
+                      </span>{" "}
+                      One OSFP cage takes {OSFP_LANES_PER_CAGE} electrical lanes
+                      of {NDR_LANE_RATE_GBS} Gb/s PAM4, {CAGE_RATE_GBS} Gb/s in
+                      total. A twin-port transceiver puts two independent
+                      optical engines in one module; each takes{" "}
+                      {LANES_PER_ENGINE} lanes = {PORT_RATE_GBS} Gb/s and
+                      terminates its own fiber. Each engine is its own
+                      InfiniBand port with its own LID and GUID, so the fabric
+                      sees eight {PORT_RATE_GBS}G ports on this node, not four{" "}
+                      {CAGE_RATE_GBS}G ones. Twin-port is packaging, not
+                      bandwidth sharing.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        One fiber per rail, straight down the column.
+                      </span>{" "}
+                      Each engine terminates one MPO-12/APC ribbon,{" "}
+                      {MPO_STRANDS_USED} of its 12 strands lit (
+                      {LANES_PER_ENGINE} TX + {LANES_PER_ENGINE} RX), on the
+                      leaf that serves that rail. Column n is GPU n, adapter n
+                      and rail n, 1:1 the whole way. Which cage and which engine
+                      a given adapter uses is this model&apos;s assumption, not
+                      NVIDIA&apos;s - and the way the cage boundaries line up
+                      with the dashed PCIe brackets is a coincidence of two
+                      guesses, not a relationship.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        Why Gen5 is the floor.
+                      </span>{" "}
+                      One {PORT_RATE_GBS} Gb/s port is {PORT_RATE_GBS / 8} GB/s.
+                      PCIe Gen5 x16 carries {PCIE_X16_GBS.Gen5} GB/s and clears
+                      it; Gen4 x16 carries {PCIE_X16_GBS.Gen4} GB/s and does
+                      not. All eight together are {(PORT_RATE_GBS * 8) / 1000}{" "}
+                      Tb/s = {injectionBandwidthGBs(topology.systemType)} GB/s
+                      per direction of injection bandwidth. NVLink&apos;s 900
+                      GB/s is not comparable - it never leaves the chassis - and
+                      the two storage and in-band adapters in the CPU tray are
+                      not part of that figure either.
+                    </li>
+                    <li>
+                      <span className="text-gray-300">
+                        The adapters in the CPU tray are not compute NICs.
+                      </span>{" "}
+                      They are dual-port cards in ordinary PCIe slots, carrying
+                      storage and in-band management, deliberately kept off the
+                      compute fabric so north-south I/O cannot contend with
+                      NCCL. The kernel numbers every mlx5 device in PCI bus
+                      order, so these slot cards take numbers in the middle of
+                      the run - mlx5_7 and mlx5_8 are storage ports, not GPU 7
+                      and GPU 8.
+                    </li>
+                  </>
+                )}
               </ul>
             </div>
 

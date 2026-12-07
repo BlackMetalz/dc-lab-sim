@@ -28,7 +28,13 @@ export interface Group {
   style: GroupStyle;
 }
 
-export type GroupStyle = "module" | "pcie" | "service" | "rear-panel";
+export type GroupStyle =
+  | "module"
+  | "pcie"
+  | "service"
+  | "rear-panel"
+  | "numa"
+  | "unplaced";
 
 /**
  * Each boundary kind is drawn differently so they cannot be mistaken for one
@@ -51,6 +57,13 @@ export const GROUP_STYLE: Record<
     dash: null,
     text: "#5d86ab",
   },
+  // A NUMA domain is neither packaging nor a PCIe tree: it is the set of
+  // things one memory controller is local to, so it gets a boundary of its
+  // own rather than borrowing one that already means something else.
+  numa: { fill: "#131c26", stroke: "#3a5570", dash: null, text: "#7d9cbc" },
+  // Everything the split does not place. Drawn apart from the domains so a
+  // reader cannot mistake "shared by both" or "not published" for "NUMA 0".
+  unplaced: { fill: "none", stroke: "#4a4030", dash: "3 4", text: "#8a7a52" },
 };
 
 /** What the grey shelf in the CPU tray holds, by adapter role. */
@@ -294,6 +307,168 @@ export function layout(
       h: 24,
     });
   });
+
+  return { placed, groups };
+}
+
+/**
+ * Lay the same graph out by NUMA domain instead of by chassis tray.
+ *
+ * The cross-section above answers "where is this board", which is the right
+ * question when you are looking at the machine. It is the wrong question
+ * when you are placing a process: for that you need to know what shares a
+ * memory controller, and the cross-section scatters each domain's parts
+ * across four separate bands.
+ *
+ * Every component that carries a `numaNode` goes in its domain's column.
+ * The rest are kept out of the columns entirely and split into two bands,
+ * because "shared by both domains" and "socket not published" are different
+ * facts and putting them together would undo the distinction the model is
+ * careful about everywhere else.
+ */
+export function layoutByNuma(
+  topo: DGXInternalTopology,
+  width: number,
+  height: number,
+): Layout {
+  const placed: Placed[] = [];
+  const groups: Group[] = [];
+  const pad = 24;
+  const inner = width - pad * 2;
+  const row = (frac: number) => pad + (height - pad * 2) * frac;
+
+  const domains = [
+    ...new Set(
+      topo.nodes
+        .filter((n) => n.kind === "cpu-socket" && n.numaNode !== undefined)
+        .map((n) => n.numaNode as number),
+    ),
+  ].sort((a, b) => a - b);
+
+  // A gap down the middle, because the UPI hop between the domains is the
+  // cost the whole view exists to make visible.
+  const gutter = Math.min(72, inner * 0.07);
+  const colW = (inner - gutter * (domains.length - 1)) / domains.length;
+  const domainX = (i: number) => pad + i * (colW + gutter);
+
+  /** Rows inside a domain, top to bottom, and what each holds. */
+  const BANDS: Array<{
+    frac: number;
+    h: number;
+    label: string;
+    pick: (n: InternalNode) => boolean;
+  }> = [
+    {
+      frac: 0.08,
+      h: 40,
+      label: "",
+      pick: (n) => n.kind === "cpu-socket",
+    },
+    {
+      frac: 0.24,
+      h: 30,
+      label: "PCIe switches",
+      pick: (n) => n.kind === "pcie-switch",
+    },
+    {
+      frac: 0.4,
+      h: 28,
+      label: "Compute fabric adapters",
+      pick: (n) => n.kind === "hca" && n.role === "compute-fabric",
+    },
+    {
+      frac: 0.56,
+      h: 40,
+      label: "GPUs",
+      pick: (n) => n.kind === "gpu",
+    },
+    {
+      frac: 0.74,
+      h: 26,
+      label: "Storage and management adapters",
+      pick: (n) =>
+        (n.kind === "hca" || n.kind === "dpu") && n.role !== "compute-fabric",
+    },
+  ];
+
+  const spreadIn = (
+    items: InternalNode[],
+    x0: number,
+    availW: number,
+    y: number,
+    h: number,
+  ) => {
+    if (items.length === 0) return;
+    const gap = 8;
+    const boxW = Math.min(
+      150,
+      (availW - gap * (items.length + 1)) / items.length,
+    );
+    const span = boxW * items.length + gap * (items.length - 1);
+    const start = x0 + (availW - span) / 2;
+    items.forEach((n, i) => {
+      placed.push({ ...n, w: boxW, h, x: start + i * (boxW + gap), y });
+    });
+  };
+
+  domains.forEach((domain, i) => {
+    const x0 = domainX(i);
+    const members = topo.nodes.filter((n) => n.numaNode === domain);
+
+    groups.push({
+      id: `numa-${domain}`,
+      x: x0 - 8,
+      y: row(0.02),
+      w: colW + 16,
+      h: row(0.84) - row(0.02),
+      label: `NUMA NODE ${domain}`,
+      style: "numa",
+    });
+
+    for (const band of BANDS) {
+      spreadIn(members.filter(band.pick), x0, colW, row(band.frac), band.h);
+    }
+  });
+
+  // --- What the split does not place -------------------------------------
+  //
+  // Two bands, not one. An NVSwitch genuinely belongs to neither domain; a
+  // drive has a domain that nobody published. Drawing them together would
+  // say the model knows as little about one as the other.
+  const unplaced = topo.nodes.filter(
+    (n) =>
+      n.numaNode === undefined && ["nvswitch", "bmc", "nvme"].includes(n.kind),
+  );
+  const shared = unplaced.filter((n) => n.kind !== "nvme");
+  const unknown = unplaced.filter((n) => n.kind === "nvme");
+
+  const tail: Array<{ items: InternalNode[]; frac: number; label: string }> = [
+    {
+      items: shared,
+      frac: 0.88,
+      label: "SHARED BY BOTH DOMAINS - reached from either socket",
+    },
+    {
+      items: unknown,
+      frac: 0.96,
+      label: "SOCKET NOT PUBLISHED - measure it on the hardware",
+    },
+  ];
+
+  for (const band of tail) {
+    if (band.items.length === 0) continue;
+    const y = row(band.frac);
+    groups.push({
+      id: `unplaced-${band.frac}`,
+      x: pad - 8,
+      y: y - 16,
+      w: inner + 16,
+      h: 44,
+      label: band.label,
+      style: "unplaced",
+    });
+    spreadIn(band.items, pad, inner, y, 26);
+  }
 
   return { placed, groups };
 }

@@ -4,6 +4,7 @@ import {
   GROUP_STYLE,
   REAR_PANEL_H,
   layout,
+  layoutByNuma,
   rearPanelY,
 } from "../dgxDiagramLayout";
 
@@ -246,5 +247,130 @@ describe("layout - the rear panel strip", () => {
     expect(GROUP_STYLE["rear-panel"].dash).toBeNull();
     // Not reused from the Cedar-7 band: different kind of boundary.
     expect(GROUP_STYLE["rear-panel"]).not.toEqual(GROUP_STYLE.module);
+  });
+});
+
+describe("layoutByNuma", () => {
+  const l = layoutByNuma(topo, W, H);
+  const box = (id: string) => {
+    const p = l.placed.find((n) => n.id === id);
+    if (!p) throw new Error(`no box for ${id}`);
+    return p;
+  };
+  const domain = (n: number) => {
+    const g = l.groups.find((x) => x.id === `numa-${n}`);
+    if (!g) throw new Error(`no domain ${n}`);
+    return g;
+  };
+  /**
+   * Both axes, deliberately. The unplaced bands sit below the domain boxes
+   * but span the full width, so an x-only check calls an NVSwitch a member
+   * of NUMA 0 - which is the exact confusion this view exists to prevent.
+   */
+  const inside = (id: string, n: number) => {
+    const b = box(id);
+    const g = domain(n);
+    return (
+      b.x >= g.x &&
+      b.x + b.w <= g.x + g.w &&
+      b.y >= g.y &&
+      b.y + b.h <= g.y + g.h
+    );
+  };
+
+  it("draws one boundary per CPU socket", () => {
+    expect(l.groups.filter((g) => g.style === "numa")).toHaveLength(2);
+    expect(domain(0).label).toBe("NUMA NODE 0");
+  });
+
+  it("never overlaps the two domains", () => {
+    expect(domain(0).x + domain(0).w).toBeLessThan(domain(1).x);
+  });
+
+  it("puts every component in the domain its numaNode says", () => {
+    for (const node of topo.nodes) {
+      if (node.numaNode === undefined) continue;
+      const drawn = l.placed.find((p) => p.id === node.id);
+      if (!drawn) continue; // rear-panel parts are not in this view
+      expect(inside(node.id, node.numaNode), node.id).toBe(true);
+    }
+  });
+
+  it("splits GPUs and their paired adapters the same way", () => {
+    // GPU 0-3 and mlx5_0,3,4,5 share socket 0; the pairing must not break
+    // when the axis changes, or the view would contradict the tray one.
+    for (const id of ["gpu0", "gpu1", "gpu2", "gpu3"]) {
+      expect(inside(id, 0), id).toBe(true);
+    }
+    for (const id of ["gpu4", "gpu5", "gpu6", "gpu7"]) {
+      expect(inside(id, 1), id).toBe(true);
+    }
+    expect(inside("hca-mlx5_0", 0)).toBe(true);
+    expect(inside("hca-mlx5_11", 1)).toBe(true);
+  });
+
+  it("keeps shared hardware out of both domains", () => {
+    // An NVSwitch reaches every GPU, so placing it in a column would be a
+    // claim the hardware does not make.
+    for (const id of ["nvsw0", "nvsw1", "nvsw2", "nvsw3", "bmc"]) {
+      expect(inside(id, 0), id).toBe(false);
+      expect(inside(id, 1), id).toBe(false);
+    }
+    const shared = l.groups.find((g) => g.label.startsWith("SHARED BY BOTH"));
+    expect(shared).toBeDefined();
+  });
+
+  it("separates 'shared by both' from 'socket not published'", () => {
+    // The drives are unplaced for a different reason than the NVSwitches,
+    // and one band for both would erase that difference.
+    const shared = l.groups.find((g) => g.label.startsWith("SHARED BY BOTH"));
+    const unknown = l.groups.find((g) =>
+      g.label.startsWith("SOCKET NOT PUBLISHED"),
+    );
+    expect(shared).toBeDefined();
+    expect(unknown).toBeDefined();
+    expect(shared!.y).not.toBe(unknown!.y);
+
+    const inUnknown = (id: string) => {
+      const b = box(id);
+      return b.y >= unknown!.y && b.y <= unknown!.y + unknown!.h;
+    };
+    expect(inUnknown("nvme-os")).toBe(true);
+    expect(inUnknown("nvme-data")).toBe(true);
+    expect(inUnknown("nvsw0")).toBe(false);
+  });
+
+  it("omits the rear panel, which is packaging rather than topology", () => {
+    for (const node of topo.nodes) {
+      if (node.kind !== "osfp-cage" && node.kind !== "fabric-port") continue;
+      expect(
+        l.placed.some((p) => p.id === node.id),
+        node.id,
+      ).toBe(false);
+    }
+    expect(l.groups.some((g) => g.style === "rear-panel")).toBe(false);
+  });
+
+  it("keeps every box on the canvas", () => {
+    for (const p of l.placed) {
+      expect(p.x, p.id).toBeGreaterThanOrEqual(0);
+      expect(p.x + p.w, p.id).toBeLessThanOrEqual(W);
+      expect(p.y + p.h, p.id).toBeLessThanOrEqual(H);
+    }
+  });
+
+  it("does not overlap boxes sharing a row", () => {
+    const rows = new Map<number, typeof l.placed>();
+    for (const p of l.placed) {
+      rows.set(Math.round(p.y), [...(rows.get(Math.round(p.y)) ?? []), p]);
+    }
+    for (const [y, boxes] of rows) {
+      const sorted = [...boxes].sort((a, b) => a.x - b.x);
+      for (let i = 1; i < sorted.length; i++) {
+        expect(sorted[i].x, `row ${y}`).toBeGreaterThanOrEqual(
+          sorted[i - 1].x + sorted[i - 1].w,
+        );
+      }
+    }
   });
 });
