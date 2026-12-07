@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { DGX_H100_INTERNALS } from "../../data/dgxInternals";
-import { GROUP_STYLE, layout } from "../dgxDiagramLayout";
+import {
+  GROUP_STYLE,
+  REAR_PANEL_H,
+  layout,
+  rearPanelY,
+} from "../dgxDiagramLayout";
 
 const topo = DGX_H100_INTERNALS;
 
@@ -143,4 +148,103 @@ describe("layout - across viewport widths", () => {
       expect(xs).toEqual([...xs].sort((a, b) => a - b));
     });
   }
+});
+
+const PHYSICAL_KINDS = new Set(["osfp-cage", "fabric-port"]);
+
+describe("layout - the rear panel moves nothing above it", () => {
+  it("places every other box in exactly the same spot, layer on or off", () => {
+    // The load-bearing property of this whole change, asserted mechanically
+    // rather than eyeballed: the strip is a constant band appended below the
+    // cross-section, so `layout` gets the same height in both states.
+    const on = layout(topo, W, H, true);
+    const off = layout(topo, W, H, false);
+    expect(on.placed.filter((p) => !PHYSICAL_KINDS.has(p.kind))).toEqual(
+      off.placed,
+    );
+    expect(on.groups.filter((g) => g.id !== "rear-panel")).toEqual(off.groups);
+  });
+
+  it("places nothing from the rear panel while the layer is off", () => {
+    const { placed, groups } = layout(topo, W, H, false);
+    expect(placed.some((p) => PHYSICAL_KINDS.has(p.kind))).toBe(false);
+    expect(groups.some((g) => g.id === "rear-panel")).toBe(false);
+  });
+
+  it("defaults to off, so an existing caller gets today's layout", () => {
+    expect(layout(topo, W, H)).toEqual(layout(topo, W, H, false));
+  });
+});
+
+describe("layout - the rear panel strip", () => {
+  const l = layout(topo, W, H, true);
+  const cage = (k: number) => byId(l, `osfp${k}`);
+  const rail = (n: number) => byId(l, `rail${n}`);
+
+  it("draws four cages and eight rail ports", () => {
+    expect(l.placed.filter((p) => p.kind === "osfp-cage")).toHaveLength(4);
+    expect(l.placed.filter((p) => p.kind === "fabric-port")).toHaveLength(8);
+    expect(l.groups.some((g) => g.id === "rear-panel")).toBe(true);
+  });
+
+  it("sits entirely below the chassis cross-section", () => {
+    const panelY = rearPanelY(H);
+    for (const p of l.placed.filter((x) => PHYSICAL_KINDS.has(x.kind))) {
+      expect(p.y).toBeGreaterThanOrEqual(panelY);
+      expect(p.y + p.h).toBeLessThanOrEqual(H + REAR_PANEL_H);
+    }
+    const strip = l.groups.find((g) => g.id === "rear-panel")!;
+    expect(strip.y).toBeGreaterThanOrEqual(panelY);
+    expect(strip.y + strip.h).toBeLessThanOrEqual(H + REAR_PANEL_H);
+  });
+
+  it("spans each cage across the two adapter columns it serves", () => {
+    // This is the 8 / 4 / 2 nesting, encoded as shared column spans rather
+    // than nested rectangles.
+    for (let k = 0; k < 4; k++) {
+      const left = byId(l, `gpu${k * 2}`);
+      const right = byId(l, `gpu${k * 2 + 1}`);
+      expect(cage(k).x).toBeCloseTo(left.x - 2, 5);
+      expect(cage(k).x + cage(k).w).toBeCloseTo(right.x + right.w + 2, 5);
+    }
+  });
+
+  it("puts cages 2m and 2m+1 together across Cedar-7 band m", () => {
+    for (const m of [0, 1]) {
+      const band = l.groups.find((g) => g.id === `module-${m}`)!;
+      expect(cage(2 * m).x).toBeGreaterThanOrEqual(band.x);
+      expect(cage(2 * m + 1).x + cage(2 * m + 1).w).toBeLessThanOrEqual(
+        band.x + band.w,
+      );
+    }
+  });
+
+  it("puts rail n in GPU n's column, so the column reads top to bottom", () => {
+    for (let n = 0; n < 8; n++) {
+      const gpu = byId(l, `gpu${n}`);
+      expect(rail(n).x).toBeCloseTo(gpu.x, 5);
+      expect(rail(n).w).toBeCloseTo(gpu.w, 5);
+    }
+  });
+
+  it("keeps the strip's internal offsets constant across widths", () => {
+    // Absolute offsets, not fractions: a narrow viewport must not squeeze the
+    // rear panel, and the clamp governs the cross-section only.
+    const offsets = [360, 768, 1366, 2560].map((w) => {
+      const h = Math.round(Math.min(Math.max(w * 0.52, 430), 600));
+      const li = layout(topo, w, h, true);
+      const c = li.placed.find((p) => p.id === "osfp0")!;
+      const r = li.placed.find((p) => p.id === "rail0")!;
+      return [c.y - rearPanelY(h), c.h, r.y - rearPanelY(h), r.h];
+    });
+    for (const o of offsets) expect(o).toEqual(offsets[0]);
+  });
+
+  it("knows a rear-panel style, drawn solid like other physical boundaries", () => {
+    const strip = l.groups.find((g) => g.id === "rear-panel")!;
+    expect(strip.style).toBe("rear-panel");
+    expect(GROUP_STYLE["rear-panel"].dash).toBeNull();
+    // Not reused from the Cedar-7 band: different kind of boundary.
+    expect(GROUP_STYLE["rear-panel"]).not.toEqual(GROUP_STYLE.module);
+  });
 });

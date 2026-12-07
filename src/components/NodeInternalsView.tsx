@@ -34,6 +34,7 @@ import {
   getNode,
   type InternalEdgeKind,
   type InternalNode,
+  type InternalNodeKind,
 } from "@/data/dgxInternals";
 import { getSystemDisplayName, type SystemType } from "@/data/hardwareSpecs";
 
@@ -41,9 +42,14 @@ const LAYERS: Array<{ id: InternalEdgeKind; label: string; color: string }> = [
   { id: "nvlink", label: "NVLink", color: "#76b900" },
   { id: "pcie", label: "PCIe", color: "#6b7a99" },
   { id: "upi", label: "Inter-socket (UPI)", color: "#e0b020" },
+  { id: "cabling", label: "Physical / cabling", color: "#58a6ff" },
 ];
 
-const KIND_LABEL: Record<string, string> = {
+/**
+ * Typed by node kind rather than `string`: a missing label would otherwise
+ * fall through silently and show a raw kind id in the inspector.
+ */
+const KIND_LABEL: Record<InternalNodeKind, string> = {
   "cpu-socket": "CPU socket",
   "pcie-switch": "PCIe switch",
   gpu: "GPU",
@@ -52,6 +58,8 @@ const KIND_LABEL: Record<string, string> = {
   dpu: "BlueField DPU",
   nvme: "Storage",
   bmc: "BMC",
+  "osfp-cage": "OSFP cage (rear panel)",
+  "fabric-port": "Compute-fabric port (rail)",
 };
 
 export const NodeInternalsView: React.FC = () => {
@@ -75,10 +83,13 @@ export const NodeInternalsView: React.FC = () => {
 
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // All four on by default. A toggle nobody finds teaches nobody, and "what
+  // plugs into the back of this thing" is a front-line field question.
   const [layers, setLayers] = useState<InternalEdgeKind[]>([
     "nvlink",
     "pcie",
     "upi",
+    "cabling",
   ]);
   const [traceFrom, setTraceFrom] = useState("");
   const [traceTo, setTraceTo] = useState("");

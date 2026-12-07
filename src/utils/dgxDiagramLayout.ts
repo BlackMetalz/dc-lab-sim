@@ -28,7 +28,7 @@ export interface Group {
   style: GroupStyle;
 }
 
-export type GroupStyle = "module" | "pcie" | "service";
+export type GroupStyle = "module" | "pcie" | "service" | "rear-panel";
 
 /**
  * Each boundary kind is drawn differently so they cannot be mistaken for one
@@ -42,6 +42,15 @@ export const GROUP_STYLE: Record<
   module: { fill: "#12202a", stroke: "#1d4752", dash: null, text: "#4e7d8c" },
   pcie: { fill: "none", stroke: "#2f3b4d", dash: "3 4", text: "#6b7a99" },
   service: { fill: "#1f1a26", stroke: "#473a5c", dash: null, text: "#8a74ab" },
+  // Not reused from "module": a Cedar-7 module is NVIDIA's packaging of
+  // adapters, the rear panel is the chassis skin. The view teaches that
+  // different kinds of boundary are drawn differently.
+  "rear-panel": {
+    fill: "#0a141f",
+    stroke: "#2b4f73",
+    dash: null,
+    text: "#5d86ab",
+  },
 };
 
 /** What the grey shelf in the CPU tray holds, by adapter role. */
@@ -58,6 +67,18 @@ export interface Layout {
   groups: Group[];
 }
 
+/** Fixed height of the rear-panel strip, added below the cross-section. */
+export const REAR_PANEL_H = 132;
+
+/**
+ * Where the rear-panel strip starts, measured from the top of the canvas.
+ * Below the GPU tray, which ends at `24 + (height - 48)`.
+ */
+export const rearPanelY = (chassisHeight: number) => chassisHeight - 18;
+
+/** Compute adapters sharing one twin-port OSFP cage. */
+const ADAPTERS_PER_CAGE = 2;
+
 /**
  * Lay the graph out as a chassis cross-section on a per-GPU column grid.
  *
@@ -66,11 +87,19 @@ export interface Layout {
  * so the PCIe domain -- what actually hangs off one switch -- is visible
  * rather than implied by crossing lines. Four adapter ASICs are packaged on
  * one Cedar-7 interposer board, drawn as a band behind the adapter row.
+ *
+ * `height` is the height of the cross-section alone. When `showPhysical` is
+ * set, the rear-panel strip is appended BELOW it as a band of constant height
+ * (REAR_PANEL_H) at absolute offsets, so every fractional row above keeps the
+ * same `height` and not one existing box moves. That is a structural
+ * guarantee rather than a careful adjustment, and
+ * dgxDiagramLayout.test.ts asserts it.
  */
 export function layout(
   topo: DGXInternalTopology,
   width: number,
   height: number,
+  showPhysical = false,
 ): Layout {
   const placed: Placed[] = [];
   const groups: Group[] = [];
@@ -217,6 +246,52 @@ export function layout(
       h: 32,
       x: spread(nvsw.length, i, w),
       y: row(0.89),
+    });
+  });
+
+  if (!showPhysical) return { placed, groups };
+
+  // --- Rear panel --------------------------------------------------------
+  //
+  // Absolute offsets, not fractions: the strip must not scale with width, and
+  // it must not take space from the rows above.
+  const panelY = rearPanelY(height);
+  groups.push({
+    id: "rear-panel",
+    x: 4,
+    y: panelY + 4,
+    w: Math.max(width - 8, 0),
+    h: 120,
+    label: "CHASSIS REAR PANEL",
+    style: "rear-panel",
+  });
+
+  // Cages: four boxes, each two columns wide, each under the two adapters it
+  // serves -- so cages 2m and 2m+1 together span Cedar-7 band m, and the
+  // 8 / 4 / 2 nesting is readable from the vertical alignment alone.
+  const cages = byKind("osfp-cage");
+  cages.forEach((n, k) => {
+    const from = k * ADAPTERS_PER_CAGE;
+    const to = Math.min(from + ADAPTERS_PER_CAGE - 1, cols - 1);
+    placed.push({
+      ...n,
+      x: spanX(from) - 2,
+      y: panelY + 26,
+      w: spanW(from, to) + 4,
+      h: 42,
+    });
+  });
+
+  // Fabric ports: back to one per column, so column n reads GPU n, adapter n,
+  // engine n % 2 of cage floor(n / 2), rail n, straight down.
+  byKind("fabric-port").forEach((n) => {
+    const i = n.rail ?? 0;
+    placed.push({
+      ...n,
+      x: colX(Math.min(i, cols - 1)),
+      y: panelY + 78,
+      w: colW,
+      h: 24,
     });
   });
 
